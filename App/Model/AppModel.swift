@@ -7,8 +7,8 @@ final class AppModel {
     let store = ConnectionStore()
     let usb = USBModel()
     private(set) var sessions: [SessionModel.ID: SessionModel] = [:]
-    /// The session whose window must be opened, watched by the app scene.
-    var sessionToOpen: SessionModel.ID?
+    /// The sessions whose window must be opened, watched by the app scene.
+    var sessionsToOpen: [SessionModel.ID] = []
     /// The connection open in the editor.
     var edited: SavedConnection?
     var error: String?
@@ -21,7 +21,7 @@ final class AppModel {
         let session = SessionModel(info: info)
         sessions[session.id] = session
         session.connect()
-        sessionToOpen = session.id
+        sessionsToOpen.append(session.id)
     }
 
     func open(_ connection: SavedConnection) {

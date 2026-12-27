@@ -17,10 +17,14 @@ struct SpiceMacApp: App {
             CommandGroup(replacing: .newItem) { OpenCommands(model: model) }
             SessionCommands(usb: model.usb)
         }
-        .onChange(of: model.sessionToOpen, initial: true) { _, id in
-            guard let id else { return }
-            openWindow(id: "session", value: ScreenID(session: id, number: 0))
-            model.sessionToOpen = nil
+        .onChange(of: model.sessionsToOpen, initial: true) { _, ids in
+            guard !ids.isEmpty else { return }
+            model.sessionsToOpen = []
+            for id in ids { openWindow(id: "session", value: ScreenID(session: id, number: 0)) }
+        }
+        // That window shows it, and can be closed.
+        .onChange(of: model.error != nil) { _, hasError in
+            if hasError { openWindow(id: "library") }
         }
 
         WindowGroup("Virtual Machine", id: "session", for: ScreenID.self) { $id in
