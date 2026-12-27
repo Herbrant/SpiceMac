@@ -68,6 +68,16 @@ struct ByteStreamTests {
         return info
     }
 
+    /// Whoever forgets `close` must not leave the connection open.
+    @Test func closesWhenReleased() async throws {
+        let (port, received) = try await Self.serve("", until: "never sent")
+        var stream: ByteStream? = try await ByteStream.connect(
+            to: ConnectionInfo(host: "127.0.0.1", port: port), secure: false, queue: DispatchQueue(label: "client"))
+        stream?.send(Data("last words".utf8))
+        stream = nil
+        await #expect(throws: NWError.self) { try await received.value }
+    }
+
     @Test func proxyTokenArrivesUnchanged() async throws {
         let (port, request) = try await Self.serve("HTTP/1.0 200 OK\r\nX: y\r\n\r\nREDQ", until: "\r\n\r\n")
         let stream = try await ByteStream.connect(

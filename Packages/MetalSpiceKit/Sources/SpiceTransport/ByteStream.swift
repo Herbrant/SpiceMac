@@ -14,6 +14,11 @@ public final class ByteStream: Sendable {
         self.connection = connection
     }
 
+    /// Network.framework keeps a connection open, even one the server has closed, until it is cancelled.
+    deinit {
+        connection.cancel()
+    }
+
     /// Connects to `info`. Callbacks run on `queue`.
     public static func connect(
         to info: ConnectionInfo, secure: Bool, queue: DispatchQueue, timeout: Duration = .seconds(20)
