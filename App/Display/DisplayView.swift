@@ -21,6 +21,8 @@ final class DisplayView: NSView {
     private var geometry: DisplayGeometry?
     private var backingScale: CGFloat = 2
     private var guestCursor: NSCursor?
+    /// What `guestCursor` and `pointerLayer` were made for.
+    private var pointerLook: PointerLook?
     private var scrollRemainder: CGFloat = 0
     /// The window size chosen here, until the user picks another one.
     private var automaticSize: CGSize?
@@ -72,6 +74,8 @@ final class DisplayView: NSView {
         center.removeObserver(self)
         displayLink?.invalidate()
         displayLink = nil
+        // The areas of the pointer belong to the window.
+        pointerLook = nil
         guard let window else {
             removeMonitor()
             releaseInput()
@@ -183,33 +187,38 @@ final class DisplayView: NSView {
         let signpost = Self.signposter.beginInterval("pointer")
         defer { Self.signposter.endInterval("pointer", signpost) }
         let pointer = session.pointer(on: number)
-        // Points for each pixel of the guest.
-        let scale = (geometry?.scale ?? 1) / backingScale
-        let image = pointer.shape.flatMap(Self.image)
-        if let image, let shape = pointer.shape, pointer.visible {
-            let size = NSSize(width: CGFloat(shape.width) * scale, height: CGFloat(shape.height) * scale)
+        let look = PointerLook(
+            shape: pointer.visible ? pointer.shape : nil, geometry: geometry, backingScale: backingScale,
+            mouseMode: session.mouseMode, isConnected: session.state == .connected)
+        // Most changes are only motions, and making a pointer costs far more than moving it.
+        if look != pointerLook {
+            pointerLook = look
+            updateLook(look)
+        }
+        if !pointerLayer.isHidden, let geometry, let shape = look.shape {
+            pointerLayer.position = CGPoint(
+                x: geometry.frame.minX / backingScale + CGFloat(pointer.position.x - shape.hotSpot.x) * look.scale,
+                y: geometry.frame.minY / backingScale + CGFloat(pointer.position.y - shape.hotSpot.y) * look.scale)
+        }
+        updateCapture()
+    }
+
+    private func updateLook(_ look: PointerLook) {
+        if let shape = look.shape, let image = Self.image(shape) {
+            let size = CGSize(width: CGFloat(shape.width) * look.scale, height: CGFloat(shape.height) * look.scale)
             guestCursor = NSCursor(
                 image: NSImage(cgImage: image, size: size),
-                hotSpot: NSPoint(x: CGFloat(shape.hotSpot.x) * scale, y: CGFloat(shape.hotSpot.y) * scale))
+                hotSpot: NSPoint(x: CGFloat(shape.hotSpot.x) * look.scale, y: CGFloat(shape.hotSpot.y) * look.scale))
+            pointerLayer.contents = image
+            pointerLayer.bounds = CGRect(origin: .zero, size: size)
         } else {
             // The guest draws its own pointer, or wants none.
             guestCursor = nil
+            pointerLayer.contents = nil
         }
-        window?.invalidateCursorRects(for: self)
-
         // In server mode only the server knows where the pointer is.
-        guard session.mouseMode != .client, let geometry, let image, let shape = pointer.shape, pointer.visible else {
-            pointerLayer.isHidden = true
-            updateCapture()
-            return
-        }
-        pointerLayer.contents = image
-        pointerLayer.bounds = CGRect(x: 0, y: 0, width: CGFloat(shape.width) * scale, height: CGFloat(shape.height) * scale)
-        pointerLayer.position = CGPoint(
-            x: geometry.frame.minX / backingScale + CGFloat(pointer.position.x - shape.hotSpot.x) * scale,
-            y: geometry.frame.minY / backingScale + CGFloat(pointer.position.y - shape.hotSpot.y) * scale)
-        pointerLayer.isHidden = false
-        updateCapture()
+        pointerLayer.isHidden = look.mouseMode == .client || look.geometry == nil || guestCursor == nil
+        window?.invalidateCursorRects(for: self)
     }
 
     private static func image(_ shape: CursorShape) -> CGImage? {
@@ -395,6 +404,18 @@ final class DisplayView: NSView {
         scrollRemainder -= CGFloat(clicks)
         for _ in 0 ..< min(abs(clicks), 10) { session.input?.scroll(up: clicks > 0) }
     }
+}
+
+/// Everything that the aspect of the pointer depends on, but not where it is.
+private struct PointerLook: Equatable {
+    var shape: CursorShape?
+    var geometry: DisplayGeometry?
+    var backingScale: CGFloat
+    var mouseMode: MouseMode
+    var isConnected: Bool
+
+    /// Points for each pixel of the guest.
+    var scale: CGFloat { (geometry?.scale ?? 1) / backingScale }
 }
 
 extension DisplayView: @MainActor CAMetalDisplayLinkDelegate {
