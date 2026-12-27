@@ -6,9 +6,9 @@ import SpiceRenderer
 import Testing
 @testable import SpiceClient
 
-/// Draws the guest of the test server with the real renderer.
-@Suite(.enabled(if: TestServer.available, "TestServer/run.sh is not running"), .timeLimit(.minutes(1)))
-struct PictureTests {
+/// Draws the guest of the test server with the real renderer. An extension, so that it does not run
+/// together with the other tests: a SPICE server disconnects the old client when a new one comes.
+extension ServerTests {
     /// Set `METALSPICE_SNAPSHOT=/path/picture.png` to look at the result.
     @Test func drawsTheGuest() async throws {
         let renderer = try DisplayRenderer { event in

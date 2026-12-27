@@ -375,7 +375,8 @@ public final class DisplayRenderer: DisplaySink, @unchecked Sendable {
         pass.colorAttachments[0].storeAction = .store
         pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
         guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return nil }
-        let exact = Int(viewport.width) == area.width && Int(viewport.height) == area.height
+        // Whole multiples, as on a Retina display, stay sharp.
+        let exact = Int(viewport.width) % area.width == 0 && Int(viewport.height) % area.height == 0
         var visible = SIMD4<Float>(
             Float(area.left) / Float(view.width), Float(area.top) / Float(view.height),
             Float(area.width) / Float(view.width), Float(area.height) / Float(view.height))
