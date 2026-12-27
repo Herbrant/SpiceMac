@@ -166,7 +166,15 @@ public final class SpiceSession: Sendable {
                 agent.stop()
                 emit.yield(.agent(.stopped))
             case .agentToken: agent.addTokens(try reader.read())
-            case .agentData: try agent.receive(message.body) { emit.yield(.agent($0)) }
+            case .agentData:
+                do {
+                    try agent.receive(message.body) { emit.yield(.agent($0)) }
+                } catch let error as MalformedData {
+                    // The guest writes these messages, not the server: the rest of the session is sound.
+                    Self.log.error("the agent is ignored: \(error)")
+                    agent.stop()
+                    emit.yield(.agent(.stopped))
+                }
             case .migrateBegin, .migrateSwitchHost: throw SessionError.migrated
             default: break
             }
