@@ -11,10 +11,10 @@ cd "$(dirname "$0")"
 NAME=metalspice-test
 
 docker rm -f "$NAME" >/dev/null 2>&1 || true
+mkdir -p out
+rm -f out/*.vv # Without them the tests that need the server are skipped.
 [ "${1:-}" != stop ] || exit 0
 
-mkdir -p out
-rm -f out/*.vv
 docker build -q -t "$NAME" . >/dev/null
 # Loopback only: the password is public.
 docker run -d --rm --name "$NAME" -v "$PWD/out:/out" -e "SPICE_OPTIONS=${SPICE_OPTIONS:-}" \
