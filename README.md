@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/icon.png" width="128" alt="SpiceMac icon">
+</p>
+
 # SpiceMac
 
 A native SPICE client for macOS: see and control the virtual machines of Proxmox VE, libvirt and
