@@ -218,13 +218,12 @@ struct DesktopTests {
         #expect(try await TestServer.shell("xclip -selection clipboard -o") == "dal guest")
 
         // While the user is elsewhere the guest gets nothing, and it can ask again later.
-        var isActive = false
-        sharing.canAnswer = { isActive }
+        sharing.canAnswer = { false }
         pasteboard.clearContents()
         pasteboard.setString("password", forType: .string)
         sharing.offer()
         #expect(try await !pasteInTheGuest("UTF8_STRING").contains(Data("password".utf8).base64EncodedString()))
-        isActive = true
+        sharing.canAnswer = { true }
         sharing.offer()
         #expect(try await pasteInTheGuest("UTF8_STRING") == Data("password".utf8).base64EncodedString())
 
