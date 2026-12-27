@@ -99,6 +99,7 @@ What each change gave, as measured by `scripts/benchmark.py`.
 | Unused memory is given back after two seconds, but 16 MB | `sizes`, idle | 42 MB | 29 MB |
 | Everything but the last picture is freed when the session ends | `work`, after the end | 152 MB | 102 MB |
 | | `icons`, after the end | 136 MB | 102 MB |
+| A message is not copied at each piece that arrives | `micro`, 32 MB in messages of 4 MB | 33 ms | 0.5 ms |
 
 `sizes` draws 60 images from 200×150 to 1600×900.
 

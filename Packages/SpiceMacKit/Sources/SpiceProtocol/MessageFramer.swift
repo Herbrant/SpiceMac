@@ -18,6 +18,8 @@ public struct MessageFramer: Sendable {
     private let miniHeader: Bool
     private var buffer = Data()
     private var consumed = 0
+    /// Room already made in `buffer` for a message that has not arrived completely.
+    private var reserved = 0
     private var serial: UInt64 = 0
 
     public init(miniHeader: Bool) {
@@ -30,34 +32,44 @@ public struct MessageFramer: Sendable {
         if consumed == buffer.count {
             buffer = data
             consumed = 0
+            reserved = 0
             return
         }
         if consumed > 0 {
             buffer = Data(buffer[(buffer.startIndex + consumed)...])
             consumed = 0
+            reserved = 0
         }
         buffer.append(data)
+    }
+
+    /// Type and size of the message at `consumed`. Apart from `next`, because a reader shares the
+    /// buffer, and a shared buffer is copied when it changes.
+    private func header() throws -> (type: UInt16, size: Int) {
+        var reader = try ByteReader(buffer, at: consumed)
+        if !miniHeader { _ = try reader.read(UInt64.self) }
+        // Sub-messages, in the last field, are never sent by a server that supports the mini header, and
+        // the main body stays valid without them.
+        return (try reader.read(UInt16.self), Int(try reader.read(UInt32.self)))
     }
 
     /// The next complete message, or nil when more data is needed.
     public mutating func next() throws -> Message? {
         guard buffer.count - consumed >= headerSize else { return nil }
-        var reader = try ByteReader(buffer, at: consumed)
-        if !miniHeader { _ = try reader.read(UInt64.self) }
-        let type = try reader.read(UInt16.self)
-        let size = Int(try reader.read(UInt32.self))
-        // Sub-messages are never sent by a server that supports the mini header, and the main
-        // body stays valid without them.
-        if !miniHeader { _ = try reader.read(UInt32.self) }
+        let (type, size) = try header()
         guard size <= Self.maximumBodySize else { throw MalformedData("message of \(size) bytes") }
-        guard reader.remaining >= size else {
-            let needed = headerSize + size
-            if buffer.count < needed { buffer.reserveCapacity(consumed + needed) }
+        let end = consumed + headerSize + size
+        guard buffer.count >= end else {
+            // Once for each message, not for each piece of it.
+            if reserved < end {
+                buffer.reserveCapacity(end)
+                reserved = end
+            }
             return nil
         }
-        let body = try reader.bytes(size)
-        consumed = reader.offset
-        return Message(type: type, body: body)
+        let start = buffer.startIndex + consumed + headerSize
+        consumed = end
+        return Message(type: type, body: buffer[start ..< start + size])
     }
 
     public mutating func encode(type: UInt16, body: Data = Data()) -> Data {
