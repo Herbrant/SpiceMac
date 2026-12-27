@@ -12,8 +12,8 @@ public enum RendererError: Error, Sendable {
 }
 
 public enum RendererEvent: Sendable, Equatable {
-    /// There is something new to present.
-    case frame
+    /// There is something new to present, inside this part of the surface.
+    case frame(Rect)
     /// The monitors of the guest that this display shows, by identifier.
     case screens([UInt32: Rect])
     /// The guest used something that cannot be drawn yet; sent once for each feature.
@@ -92,7 +92,8 @@ public final class DisplayRenderer: DisplaySink, @unchecked Sendable {
     private var streams: [UInt32: Video] = [:]
     private var commands: (any MTLCommandBuffer)?
     private var encoder: (any MTLComputeCommandEncoder)?
-    private var primaryChanged = false
+    /// The part of the primary surface drawn since the last `flush`.
+    private var changed: Rect?
     private var reported: Set<String> = []
 
     /// Makes in advance what the renderers share. It can take a while: never on the main thread.
@@ -200,9 +201,9 @@ public final class DisplayRenderer: DisplaySink, @unchecked Sendable {
             encoder = nil
             Self.signposter.emitEvent("commit")
         }
-        if primaryChanged {
-            primaryChanged = false
-            notify(.frame)
+        if let area = changed {
+            changed = nil
+            notify(.frame(area))
         }
     }
 
@@ -263,12 +264,12 @@ public final class DisplayRenderer: DisplaySink, @unchecked Sendable {
             if !visible.isEmpty { screens[monitor.id] = visible }
         }
         if screens.isEmpty { screens = [0: surface.bounds] }
-        let changed = front.withLock { front in
+        let isNew = front.withLock { front in
             defer { front = Front(surface: surface, screens: screens) }
             return front.screens != screens
         }
-        primaryChanged = true
-        if changed { notify(.screens(screens)) }
+        changed = surface.bounds
+        if isNew { notify(.screens(screens)) }
     }
 
     // MARK: Drawing
@@ -305,8 +306,8 @@ public final class DisplayRenderer: DisplaySink, @unchecked Sendable {
         for rect in rectangles {
             eachRectangle(encoder, vector(rect.left, rect.top))
             dispatch(pipeline, rect, on: encoder)
+            if base.surfaceID == primaryID { changed = changed?.union(rect) ?? rect }
         }
-        if base.surfaceID == primaryID { primaryChanged = true }
     }
 
     /// A copy without brush and mask, as nearly all of them are.

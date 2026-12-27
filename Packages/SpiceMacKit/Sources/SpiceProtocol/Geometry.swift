@@ -53,6 +53,13 @@ public struct Rect: Sendable, Equatable {
             left: max(left, other.left), top: max(top, other.top),
             right: min(right, other.right), bottom: min(bottom, other.bottom))
     }
+
+    /// The smallest one that holds both. Neither can be empty.
+    public func union(_ other: Rect) -> Rect {
+        Rect(
+            left: min(left, other.left), top: min(top, other.top),
+            right: max(right, other.right), bottom: max(bottom, other.bottom))
+    }
 }
 
 public enum Clip: Sendable, Equatable {

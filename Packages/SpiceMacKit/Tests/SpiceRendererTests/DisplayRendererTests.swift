@@ -63,7 +63,30 @@ struct DisplayRendererTests {
         try await expect { x, y in
             (1 ... 2 ~= x && 1 ... 2 ~= y) || (x >= 6 && y >= 6) ? Self.red : Self.black
         }
-        #expect(events.list.withLock { $0 } == [.screens([0: Self.whole]), .frame])
+        #expect(events.list.withLock { $0 } == [.screens([0: Self.whole]), .frame(Self.whole)])
+    }
+
+    /// A window shows again only the monitor where something was drawn.
+    @Test func framesTellWhereTheyWereDrawn() throws {
+        renderer.flush()
+        events.list.withLock { $0 = [] }
+        func fill(_ rect: Rect, clip: Clip = .none, surface: UInt32 = 0) throws {
+            try renderer.handle(.fill(Self.base(rect, clip: clip, surface: surface), .solid(Self.red), .brush, nil))
+        }
+        let clip = Clip.rects([Rect(x: 1, y: 1, width: 2, height: 2), Rect(x: 4, y: 3, width: 1, height: 1)])
+        try fill(Self.whole, clip: clip)
+        renderer.flush()
+        try fill(Rect(x: 6, y: 6, width: 50, height: 50))
+        renderer.flush()
+        // Out of the screen, and nothing at all.
+        try renderer.handle(.surfaceCreate(id: 1, width: 4, height: 4, primary: false))
+        try fill(Rect(x: 0, y: 0, width: 4, height: 4), surface: 1)
+        renderer.flush()
+        renderer.flush()
+        #expect(events.list.withLock { $0 } == [
+            .frame(Rect(left: 1, top: 1, right: 5, bottom: 4)),
+            .frame(Rect(left: 6, top: 6, right: Self.side, bottom: Self.side)),
+        ])
     }
 
     @Test func copyPlacesSourceArea() async throws {

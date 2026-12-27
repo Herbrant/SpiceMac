@@ -108,9 +108,9 @@ final class SessionModel: Identifiable {
         // Ready by the time the server answers.
         Task.detached(priority: .userInitiated) { DisplayRenderer.prepare() }
         let session = SpiceSession(info: info) { [weak self] channel in
-            let frames = FrameSignal { [weak self] in self?.frameReady(channel) }
+            let frames = FrameSignal { [weak self] area in self?.frameReady(channel, area) }
             let renderer = try DisplayRenderer { [weak self] event in
-                if event == .frame { return frames.raise() }
+                if case .frame(let area) = event { return frames.raise(area) }
                 Task { @MainActor in self?.handle(event, channel, attempt) }
             }
             Task { @MainActor in self?.add(renderer, channel, attempt) }
@@ -254,8 +254,11 @@ final class SessionModel: Identifiable {
         allViews.forEach { $0.pointerChanged(); $0.setNeedsFrame() }
     }
 
-    private func frameReady(_ channel: UInt8) {
-        for (number, screen) in screens where screen.channel == channel { view(number)?.setNeedsFrame() }
+    /// Only the monitors where something was drawn have a new picture.
+    private func frameReady(_ channel: UInt8, _ area: Rect) {
+        for (number, screen) in screens where screen.channel == channel && !screen.area.intersection(area).isEmpty {
+            view(number)?.setNeedsFrame()
+        }
     }
 
     /// What draws a monitor, and its identifier there.
@@ -361,22 +364,26 @@ final class SessionModel: Identifiable {
 
 /// Wakes up the main thread for a new frame, once however many frames arrive meanwhile.
 nonisolated final class FrameSignal: Sendable {
-    private let pending = Mutex(false)
-    private let action: @MainActor @Sendable () -> Void
+    /// Where they were drawn, all together.
+    private let pending = Mutex<Rect?>(nil)
+    private let action: @MainActor @Sendable (Rect) -> Void
 
-    init(action: @escaping @MainActor @Sendable () -> Void) {
+    init(action: @escaping @MainActor @Sendable (Rect) -> Void) {
         self.action = action
     }
 
-    func raise() {
+    func raise(_ area: Rect) {
         let first = pending.withLock { pending in
-            defer { pending = true }
-            return !pending
+            defer { pending = pending?.union(area) ?? area }
+            return pending == nil
         }
         guard first else { return }
         DispatchQueue.main.async {
-            self.pending.withLock { $0 = false }
-            self.action()
+            let area = self.pending.withLock { pending in
+                defer { pending = nil }
+                return pending
+            }
+            if let area { self.action(area) }
         }
     }
 }

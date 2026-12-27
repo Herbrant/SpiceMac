@@ -108,6 +108,12 @@ What each change gave, as measured by `scripts/benchmark.py`.
 | The text of the clipboard is converted with plain loops over its bytes | `micro`, 10 MB from the guest, main thread | 197 ms | 6.5 ms |
 | | `micro`, 10 MB for Windows, main thread | 105 ms | 9 ms |
 | | `micro`, 10 MB from Windows | 108 ms | 8 ms |
+| The pointer is made again only when its look changes | Application with a video, 300 motions of the pointer per second: CPU | 7.4% of a core | 5.8% |
+| | The same: energy | 14.3 mW | 10.7 mW |
+| A covered window presents nothing | Application with a covered video: CPU | 5.2% of a core | 2.8% |
+| | The same: footprint | 178 MB | 134 MB |
+| Only the monitors that changed are presented | Application with two monitors, one still: CPU | 5.9% of a core | 4.1% |
+| | The same: pictures presented for each batch | 2 | 1 |
 
 `sizes` draws 60 images from 200×150 to 1600×900.
 
@@ -160,5 +166,8 @@ Windows with the QXL driver, and with large contents of the clipboard.
   saves nothing there, and no recording shows what it would cost.
 - **A faster QUIC decoder.** The profile has no hot spot: all the time is in one loop, 2.7 ns for each
   sample, where each code starts where the one before it ends.
+- **Two drawables instead of three for each window.** The footprint stays the same: 176 MB.
+- **A thread for the display link.** From the commit of a batch to the screen a video takes 16 ms, and
+  27 at the 95th percentile, on a display of 60 Hz: less than the two refreshes that would justify it.
 - **Fewer copies of USB data.** 64 MB take 9 ms from the device to the guest and 4 ms the other way,
   about 6% of the time that a disk of 400 MB/s needs for them.
