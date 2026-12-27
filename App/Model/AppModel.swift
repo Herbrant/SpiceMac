@@ -1,0 +1,58 @@
+import AppKit
+import Observation
+import SpiceProtocol
+
+@Observable
+final class AppModel {
+    let store = ConnectionStore()
+    private(set) var sessions: [SessionModel.ID: SessionModel] = [:]
+    /// The session whose window must be opened, watched by the app scene.
+    var sessionToOpen: SessionModel.ID?
+    /// The connection open in the editor.
+    var edited: SavedConnection?
+    var error: String?
+
+    func session(_ id: SessionModel.ID?) -> SessionModel? {
+        id.flatMap { sessions[$0] }
+    }
+
+    func open(_ info: ConnectionInfo) {
+        let session = SessionModel(info: info)
+        sessions[session.id] = session
+        session.connect()
+        sessionToOpen = session.id
+    }
+
+    func open(_ connection: SavedConnection) {
+        var info = connection.info
+        info.password = Keychain.password(for: connection.id)
+        open(info)
+    }
+
+    /// Opens a `.vv` file or a `spice://` link.
+    func open(_ url: URL) {
+        do {
+            guard url.isFileURL else { return open(try ConnectionInfo(url: url)) }
+            let info = try ConnectionInfo(virtViewerFile: String(contentsOf: url, encoding: .utf8))
+            // The file holds a password that works once: its author asks not to leave it around.
+            if info.deleteFile { try? FileManager.default.removeItem(at: url) }
+            open(info)
+        } catch let error as ConnectionInfo.ParseError {
+            self.error = ErrorText.describe(error, info: ConnectionInfo(host: ""))
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    func close(_ id: SessionModel.ID) {
+        sessions.removeValue(forKey: id)?.disconnect()
+    }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    let model = AppModel()
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls { model.open(url) }
+    }
+}

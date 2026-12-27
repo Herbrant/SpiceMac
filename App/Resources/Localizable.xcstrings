@@ -1,0 +1,736 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "%@ cannot be reached: %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile raggiungere %1$@: %2$@"
+          }
+        }
+      }
+    },
+    "Actual Size": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dimensioni reali"
+          }
+        }
+      }
+    },
+    "Add a server, or drop a .vv file downloaded from Proxmox here.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aggiungi un server o trascina qui un file .vv scaricato da Proxmox."
+          }
+        }
+      }
+    },
+    "Address": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Indirizzo"
+          }
+        }
+      }
+    },
+    "Asked when needed": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Richiesta quando serve"
+          }
+        }
+      }
+    },
+    "CA certificate": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Certificato CA"
+          }
+        }
+      }
+    },
+    "Cancel": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Annulla"
+          }
+        }
+      }
+    },
+    "Cannot Connect": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile connettersi"
+          }
+        }
+      }
+    },
+    "Cannot open the connection": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile aprire la connessione"
+          }
+        }
+      }
+    },
+    "Certificate subject": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Soggetto del certificato"
+          }
+        }
+      }
+    },
+    "Choose…": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scegli…"
+          }
+        }
+      }
+    },
+    "Connect": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connetti"
+          }
+        }
+      }
+    },
+    "Connecting…": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connessione in corso…"
+          }
+        }
+      }
+    },
+    "Connection Lost": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connessione interrotta"
+          }
+        }
+      }
+    },
+    "Ctrl": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ctrl"
+          }
+        }
+      }
+    },
+    "Delete": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elimina"
+          }
+        }
+      }
+    },
+    "Delete the selected connections?": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eliminare le connessioni selezionate?"
+          }
+        }
+      }
+    },
+    "Disconnect": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disconnetti"
+          }
+        }
+      }
+    },
+    "Disconnected": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disconnesso"
+          }
+        }
+      }
+    },
+    "Edit…": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modifica…"
+          }
+        }
+      }
+    },
+    "Encrypted with TLS": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cifrata con TLS"
+          }
+        }
+      }
+    },
+    "Full Screen": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schermo intero"
+          }
+        }
+      }
+    },
+    "In the virtual machine, ⌘ is": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nella macchina virtuale, ⌘ equivale a"
+          }
+        }
+      }
+    },
+    "Library": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Libreria"
+          }
+        }
+      }
+    },
+    "MetalSpice": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MetalSpice"
+          }
+        }
+      }
+    },
+    "Name": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nome"
+          }
+        }
+      }
+    },
+    "Name or address": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nome o indirizzo"
+          }
+        }
+      }
+    },
+    "New Connection": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nuova connessione"
+          }
+        }
+      }
+    },
+    "New Connection…": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nuova connessione…"
+          }
+        }
+      }
+    },
+    "No Connections": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessuna connessione"
+          }
+        }
+      }
+    },
+    "Only SPICE connections are supported, not “%@”.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sono supportate solo le connessioni SPICE, non “%@”."
+          }
+        }
+      }
+    },
+    "Open Connection File…": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apri file di connessione…"
+          }
+        }
+      }
+    },
+    "Optional": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Facoltativo"
+          }
+        }
+      }
+    },
+    "Part of the picture may be missing: %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Una parte dell’immagine potrebbe mancare: %@"
+          }
+        }
+      }
+    },
+    "Password": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Password"
+          }
+        }
+      }
+    },
+    "Password Required": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Password richiesta"
+          }
+        }
+      }
+    },
+    "Port": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Porta"
+          }
+        }
+      }
+    },
+    "Press ⌃⌥ to release the pointer": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Premi ⌃⌥ per liberare il puntatore"
+          }
+        }
+      }
+    },
+    "Reconnect": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Riconnetti"
+          }
+        }
+      }
+    },
+    "Remove": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rimuovi"
+          }
+        }
+      }
+    },
+    "Same as the address": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uguale all’indirizzo"
+          }
+        }
+      }
+    },
+    "Save": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salva"
+          }
+        }
+      }
+    },
+    "Send Ctrl-Alt-Delete": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invia Ctrl-Alt-Canc"
+          }
+        }
+      }
+    },
+    "The CA certificate is not valid.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il certificato CA non è valido."
+          }
+        }
+      }
+    },
+    "The access ticket has expired. Download the connection file again.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il ticket di accesso è scaduto. Scarica di nuovo il file di connessione."
+          }
+        }
+      }
+    },
+    "The address of the server is missing.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manca l’indirizzo del server."
+          }
+        }
+      }
+    },
+    "The certificate cannot be used": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile usare il certificato"
+          }
+        }
+      }
+    },
+    "The identity of the server cannot be verified: %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile verificare l’identità del server: %@"
+          }
+        }
+      }
+    },
+    "The library could not be read: %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile leggere la libreria: %@"
+          }
+        }
+      }
+    },
+    "The library could not be saved: %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile salvare la libreria: %@"
+          }
+        }
+      }
+    },
+    "The password could not be saved in the keychain.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile salvare la password nel Portachiavi."
+          }
+        }
+      }
+    },
+    "The password is wrong or has expired.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La password è errata o scaduta."
+          }
+        }
+      }
+    },
+    "The port of the server is missing.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manca la porta del server."
+          }
+        }
+      }
+    },
+    "The proxy %@ cannot be reached: %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile raggiungere il proxy %1$@: %2$@"
+          }
+        }
+      }
+    },
+    "The proxy refused the connection (HTTP %lld).": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il proxy ha rifiutato la connessione (HTTP %lld)."
+          }
+        }
+      }
+    },
+    "The secure connection failed: %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La connessione sicura non è riuscita: %@"
+          }
+        }
+      }
+    },
+    "The server accepts only TLS connections. Enable TLS and check the port.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il server accetta solo connessioni TLS. Attiva TLS e controlla la porta."
+          }
+        }
+      }
+    },
+    "The server closed the connection.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il server ha chiuso la connessione."
+          }
+        }
+      }
+    },
+    "The server did not answer in time.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il server non ha risposto in tempo."
+          }
+        }
+      }
+    },
+    "The server does not accept TLS on this port.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il server non accetta TLS su questa porta."
+          }
+        }
+      }
+    },
+    "The server refused the connection.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il server ha rifiutato la connessione."
+          }
+        }
+      }
+    },
+    "The server requires SASL authentication, which is not supported yet.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il server richiede l’autenticazione SASL, non ancora supportata."
+          }
+        }
+      }
+    },
+    "The server sent data that MetalSpice does not understand (%@).": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il server ha inviato dati che MetalSpice non comprende (%@)."
+          }
+        }
+      }
+    },
+    "The value of “%@” is not valid.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il valore di “%@” non è valido."
+          }
+        }
+      }
+    },
+    "The virtual machine moved to another host. Connect again.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La macchina virtuale è stata spostata su un altro host. Connettiti di nuovo."
+          }
+        }
+      }
+    },
+    "Their passwords are removed from the keychain too.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anche le relative password verranno rimosse dal Portachiavi."
+          }
+        }
+      }
+    },
+    "There is not enough memory for the display.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Memoria insufficiente per lo schermo."
+          }
+        }
+      }
+    },
+    "This Mac has no GPU that supports Metal.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo Mac non ha una GPU che supporta Metal."
+          }
+        }
+      }
+    },
+    "This is not a connection file.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo non è un file di connessione."
+          }
+        }
+      }
+    },
+    "Use TLS": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa TLS"
+          }
+        }
+      }
+    },
+    "Virtual Machine": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Macchina virtuale"
+          }
+        }
+      }
+    },
+    "Windows key": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tasto Windows"
+          }
+        }
+      }
+    },
+    "macOS does not allow MetalSpice to use the local network. Allow it in System Settings, under Privacy & Security.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS non consente a MetalSpice di usare la rete locale. Consentilo in Impostazioni di Sistema, sezione Privacy e sicurezza."
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

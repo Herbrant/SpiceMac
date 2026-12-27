@@ -118,3 +118,10 @@ struct CertificateSubject: Equatable {
         guard attributes.count == items.count else { return nil }
     }
 }
+
+public enum CertificateAuthority {
+    /// Throws when `text` holds no PEM certificate.
+    public static func validate(_ text: String) throws {
+        _ = try CertificateVerifier.certificates(inPEM: text)
+    }
+}
