@@ -43,10 +43,11 @@ public final class SpiceSession: Sendable {
     private let emit: AsyncStream<SessionEvent>.Continuation
 
     public convenience init(info: ConnectionInfo, display: any DisplaySink) {
-        self.init(info: info, display: display, compression: .lz)
+        self.init(info: info, display: display, compression: nil)
     }
 
-    /// `compression` is what to ask for the images. Nil leaves the choice to the server.
+    /// `compression` is what to ask for the images. Nil leaves the choice to the server, which by
+    /// default uses QUIC for photographs and GLZ for the rest: less data than LZ, as fast to decode.
     package init(
         info: ConnectionInfo, display: any DisplaySink, compression: ImageCompression?,
         record: (@Sendable (Message?) -> Void)? = nil
