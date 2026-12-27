@@ -37,6 +37,8 @@ final class SessionModel: Identifiable {
 
     /// The most that a graphics card of QEMU has.
     private static let maximumMonitors = 4
+    /// Identifiers from here on are not of a real monitor: the server chooses them.
+    private static let maximumScreens = 16
     /// The window has this size for a while before the guest is asked to follow it.
     private static let resizeDelay: Duration = .milliseconds(300)
 
@@ -65,6 +67,8 @@ final class SessionModel: Identifiable {
     @ObservationIgnored private let views = NSMapTable<NSNumber, DisplayView>.strongToWeakObjects()
     @ObservationIgnored private var info: ConnectionInfo
     @ObservationIgnored private var task: Task<Void, Never>?
+    /// Grows at each connection and disconnection: what comes from the previous ones is late.
+    @ObservationIgnored private var attempt = 0
     @ObservationIgnored private var agent: GuestAgent?
     @ObservationIgnored private var clipboard: ClipboardSharing?
     /// Sizes for the guest, one for each window.
@@ -98,14 +102,16 @@ final class SessionModel: Identifiable {
         monitors = [:]
         releasePointer()
         agentLost()
+        attempt += 1
+        let attempt = attempt
 
         let session = SpiceSession(info: info) { [weak self] channel in
             let frames = FrameSignal { [weak self] in self?.frameReady(channel) }
             let renderer = try DisplayRenderer { [weak self] event in
                 if event == .frame { return frames.raise() }
-                Task { @MainActor in self?.handle(event, channel) }
+                Task { @MainActor in self?.handle(event, channel, attempt) }
             }
-            Task { @MainActor in self?.add(renderer, channel) }
+            Task { @MainActor in self?.add(renderer, channel, attempt) }
             return renderer
         }
         input = session.input
@@ -115,12 +121,13 @@ final class SessionModel: Identifiable {
         clipboard?.isEnabled = UserDefaults.standard.sharesClipboard
         task = Task { [weak self] in
             await previous?.value
-            await self?.run(session)
+            await self?.run(session, attempt)
         }
     }
 
     func disconnect() {
         task?.cancel()
+        attempt += 1
         state = .disconnected
         releasePointer()
         agentLost()
@@ -137,12 +144,12 @@ final class SessionModel: Identifiable {
         openScreens = []
     }
 
-    private func run(_ session: SpiceSession) async {
+    private func run(_ session: SpiceSession, _ attempt: Int) async {
         guard !Task.isCancelled else { return }
         let events = Task { [weak self] in
             for await event in session.events {
-                guard !Task.isCancelled else { return }
-                self?.handle(event)
+                guard !Task.isCancelled, let self, self.attempt == attempt else { return }
+                handle(event)
             }
         }
         defer { events.cancel() }
@@ -206,12 +213,14 @@ final class SessionModel: Identifiable {
 
     // MARK: Picture
 
-    private func add(_ renderer: DisplayRenderer, _ channel: UInt8) {
+    private func add(_ renderer: DisplayRenderer, _ channel: UInt8, _ attempt: Int) {
+        guard attempt == self.attempt else { return }
         renderers[channel] = renderer
         updateScreens()
     }
 
-    private func handle(_ event: RendererEvent, _ channel: UInt8) {
+    private func handle(_ event: RendererEvent, _ channel: UInt8, _ attempt: Int) {
+        guard attempt == self.attempt else { return }
         switch event {
         case .frame: break
         case .screens(let list):
@@ -231,7 +240,7 @@ final class SessionModel: Identifiable {
                 list[number] = Screen(channel: channel, monitor: monitor, area: area)
             }
         } else if let channel = renderers.keys.first {
-            for (monitor, area) in monitors[channel] ?? [:] {
+            for (monitor, area) in monitors[channel] ?? [:] where monitor < Self.maximumScreens {
                 list[Int(monitor)] = Screen(channel: channel, monitor: monitor, area: area)
             }
         }
