@@ -190,26 +190,49 @@ public final class GuestAgent: Sendable {
 /// Text goes with the line endings of the system that reads it.
 package enum LineEndings {
     package static func windows(_ text: Data) -> Data {
-        var result = Data(capacity: text.count + text.count / 32)
-        var previous: UInt8 = 0
-        for byte in text {
-            if byte == 0x0A, previous != 0x0D { result.append(0x0D) }
-            result.append(byte)
-            previous = byte
+        text.withUnsafeBytes { text in
+            var previous: UInt8 = 0
+            var added = 0
+            for byte in text {
+                if byte == 0x0A, previous != 0x0D { added += 1 }
+                previous = byte
+            }
+            return Data(count: text.count + added) { result in
+                var written = 0
+                previous = 0
+                for byte in text {
+                    if byte == 0x0A, previous != 0x0D {
+                        result[written] = 0x0D
+                        written += 1
+                    }
+                    result[written] = byte
+                    written += 1
+                    previous = byte
+                }
+            }
         }
-        return result
     }
 
     package static func unix(_ text: Data) -> Data {
-        guard text.contains(0x0D) else { return text }
-        var result = Data(capacity: text.count)
-        var pending = false
-        for byte in text {
-            if pending, byte != 0x0A { result.append(0x0D) }
-            pending = byte == 0x0D
-            if !pending { result.append(byte) }
+        text.withUnsafeBytes { text in
+            func isRemoved(_ index: Int) -> Bool {
+                text[index] == 0x0D && index + 1 < text.count && text[index + 1] == 0x0A
+            }
+            let removed = text.indices.count { isRemoved($0) }
+            return Data(count: text.count - removed) { result in
+                var written = 0
+                for index in text.indices where !isRemoved(index) {
+                    result[written] = text[index]
+                    written += 1
+                }
+            }
         }
-        if pending { result.append(0x0D) }
-        return result
+    }
+}
+
+private extension Data {
+    init(count: Int, fill: (UnsafeMutableRawBufferPointer) -> Void) {
+        self.init(count: count)
+        withUnsafeMutableBytes(fill)
     }
 }

@@ -105,6 +105,9 @@ What each change gave, as measured by `scripts/benchmark.py`.
 | | `icons`, CPU | 177 ms | 21 ms |
 | The shaders are prepared once, while the connection opens | `micro`, first renderer of the application | 25–50 ms | 0.1 ms |
 | | `micro`, next renderers | 0.45 ms | 0.10 ms |
+| The text of the clipboard is converted with plain loops over its bytes | `micro`, 10 MB from the guest, main thread | 197 ms | 6.5 ms |
+| | `micro`, 10 MB for Windows, main thread | 105 ms | 9 ms |
+| | `micro`, 10 MB from Windows | 108 ms | 8 ms |
 
 `sizes` draws 60 images from 200×150 to 1600×900.
 

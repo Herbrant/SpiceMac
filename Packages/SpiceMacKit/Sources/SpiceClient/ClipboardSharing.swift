@@ -113,8 +113,8 @@ public final class ClipboardSharing {
         switch format {
         case .text:
             // Windows ends its texts with a zero.
-            let text = String(decoding: data, as: UTF8.self).prefix { $0 != "\0" }
-            write(.string, Data(text.utf8))
+            let end = data.withUnsafeBytes { $0.firstIndex(of: 0) ?? $0.count }
+            write(.string, Data(String(decoding: data.prefix(end), as: UTF8.self).utf8))
         case .png: write(.png, data)
         case .tiff: write(.tiff, data)
         case .jpeg: Task { write(.png, await Self.png(data, .jpeg)) }
