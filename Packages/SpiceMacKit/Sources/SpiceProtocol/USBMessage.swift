@@ -94,6 +94,15 @@ public enum USBGuestMessage: Sendable, Equatable {
     case bulk(USBBulkPacket, Data)
     case isochronous(endpoint: UInt8)
     case interrupt(endpoint: UInt8, Data)
+
+    /// The bytes that the message keeps in memory, besides its fields.
+    public var payloadSize: Int {
+        switch self {
+        case .control(_, let data), .bulk(_, let data), .interrupt(_, let data): data.count
+        case .hello(let text), .filter(let text): text.utf8.count
+        default: 0
+        }
+    }
 }
 
 /// What the host sends.
@@ -143,12 +152,11 @@ public struct USBMessageCodec: Sendable {
     // MARK: From the guest
 
     public mutating func append(_ data: Data) {
-        if consumed == buffer.count {
-            buffer = data
-        } else {
-            buffer = buffer.dropFirst(consumed) + data
+        if consumed > 0 {
+            buffer = Data(buffer.dropFirst(consumed))
+            consumed = 0
         }
-        consumed = 0
+        buffer.append(data)
     }
 
     /// The next complete message with its identifier, or nil when more data is needed.

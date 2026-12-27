@@ -131,6 +131,7 @@ public enum AgentMessage: Sendable, Equatable {
 public struct AgentMessageAssembler: Sendable {
     private let maximumSize: Int
     private var buffer = Data()
+    private var consumed = 0
     /// What is left of a message too large to keep.
     private var skipping = 0
 
@@ -141,13 +142,17 @@ public struct AgentMessageAssembler: Sendable {
     public mutating func append(_ data: Data) {
         let skipped = min(skipping, data.count)
         skipping -= skipped
+        if consumed > 0 {
+            buffer = Data(buffer.dropFirst(consumed))
+            consumed = 0
+        }
         buffer.append(data.dropFirst(skipped))
     }
 
     /// The next message that SpiceMac understands, or nil when more data is needed.
     public mutating func next(layout: AgentMessage.Layout) throws -> AgentMessage? {
-        while buffer.count >= AgentMessage.headerSize {
-            var reader = try ByteReader(buffer)
+        while buffer.count - consumed >= AgentMessage.headerSize {
+            var reader = try ByteReader(buffer, at: consumed)
             let version = try reader.read(UInt32.self)
             guard version == 1 else { throw MalformedData("agent protocol \(version)") }
             let type = try reader.read(UInt32.self)
@@ -155,12 +160,17 @@ public struct AgentMessageAssembler: Sendable {
             let size = Int(try reader.read(UInt32.self))
             guard size <= maximumSize else {
                 skipping = max(0, size - reader.remaining)
-                buffer = Data(buffer.dropFirst(AgentMessage.headerSize + size))
+                consumed = min(buffer.count, reader.offset + size)
                 continue
             }
             guard reader.remaining >= size else { return nil }
             let body = try reader.bytes(size)
-            buffer = Data(reader.rest())
+            consumed = reader.offset
+            // A clipboard can be large: do not keep it until the next one.
+            if consumed == buffer.count {
+                buffer = Data()
+                consumed = 0
+            }
             if let message = try AgentMessage(type: type, body: body, layout: layout) { return message }
         }
         return nil
