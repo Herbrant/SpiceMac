@@ -10,7 +10,7 @@ import Synchronization
 
 let usage = """
 usage: Benchmark record connection.vv output [seconds] [quic|glz|lz|lz4|auto|off] [script]
-       Benchmark replay recording [rounds] [json]
+       Benchmark replay recording [rounds] [json] [quick]
        Benchmark hash recording
        Benchmark synthesize directory
        Benchmark micro [json]
@@ -58,9 +58,9 @@ func record(_ connection: String, to output: String, seconds: Double, compressio
     }
 }
 
-func replay(_ path: String, rounds: Int, json: Bool) async throws {
+func replay(_ path: String, rounds: Int, json: Bool, quick: Bool) async throws {
     let recording = try Recording(contentsOf: URL(filePath: path))
-    let (values, kinds) = try await Replay(recording: recording).measure(rounds: rounds)
+    let (values, kinds) = try await Replay(recording: recording).measure(rounds: rounds, idle: !quick)
     if json { return try printJSON(values) }
     let messages = recording.batches.joined()
     let size = messages.reduce(0) { $0 + $1.body.count }
@@ -121,7 +121,8 @@ case "record" where arguments.count >= 3:
         compression: compression, script: arguments.count > 5 ? arguments[5] : "")
 case "replay" where arguments.count >= 2:
     try await replay(
-        arguments[1], rounds: arguments.count > 2 ? Int(arguments[2]) ?? 10 : 10, json: arguments.last == "json")
+        arguments[1], rounds: arguments.count > 2 ? Int(arguments[2]) ?? 10 : 10, json: arguments.contains("json"),
+        quick: arguments.contains("quick"))
 case "hash" where arguments.count == 2:
     print(String(try await Replay(recording: Recording(contentsOf: URL(filePath: arguments[1]))).hash(), radix: 16))
 case "synthesize" where arguments.count == 2: try synthesize(in: arguments[1])

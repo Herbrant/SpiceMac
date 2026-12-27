@@ -21,6 +21,10 @@ CACHE = ROOT / PACKAGE / ".build/compare"
 # What a change must reach to count, and what the others cannot lose.
 IMPROVEMENT, REGRESSION = 0.10, 0.03
 MEGABYTES = 8
+# It is part of the memory of the images and of the footprint, which have their own lines.
+DETAILS = ("images_idle_MB",)
+# The memory of an idle session takes some seconds, and hardly changes from a run to another.
+IDLE_RUNS = 4
 SENSITIVE = ("wall", "gpu_ms", "batch", "after_idle")
 
 
@@ -34,7 +38,8 @@ def build(version):
         directory = ROOT
     else:
         commit = run("git", "rev-parse", "--verify", version + "^{commit}", cwd=ROOT).strip()
-        directory = CACHE / commit
+        # Commits with the same sources share the tool.
+        directory = CACHE / run("git", "rev-parse", f"{commit}:{PACKAGE}/Sources", cwd=ROOT).strip()
         if not directory.exists():
             run("git", "worktree", "add", "--detach", str(directory), commit, cwd=ROOT)
     package = directory / PACKAGE
@@ -63,7 +68,7 @@ def compare(name, base, new):
     mark = " "
     if certain and change < 0 and large:
         mark = "+"
-    elif certain and change > REGRESSION:
+    elif certain and change > REGRESSION and name not in DETAILS:
         mark = "-"
     note = " (needs a quiet Mac)" if name.startswith(SENSITIVE) else ""
     print(f"| {mark} | {name}{note} | {a:.3f} | {b:.3f} | {change:+.1%} | {low / scale:+.1%} … {high / scale:+.1%} |")
@@ -93,10 +98,11 @@ def main():
         samples = [[], []]
         for index in range(options.runs):
             for side in (0, 1) if index % 2 == 0 else (1, 0):
-                samples[side].append(json.loads(run(str(tools[side]), *command)))
+                extra = ["quick"] if recording != "micro" and index >= IDLE_RUNS else []
+                samples[side].append(json.loads(run(str(tools[side]), *command, *extra)))
         print("| | Measure | Base | New | Change | 95% |\n|---|---|---|---|---|---|")
         for name in sorted(samples[0][0].keys() & samples[1][0].keys()):
-            compare(name, *([sample[name] for sample in side] for side in samples))
+            compare(name, *([sample[name] for sample in side if name in sample] for side in samples))
     sys.exit(failed)
 
 

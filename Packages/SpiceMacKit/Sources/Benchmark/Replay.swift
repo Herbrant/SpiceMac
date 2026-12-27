@@ -80,7 +80,8 @@ struct Replay {
     }
 
     /// Everything about `rounds` replays, by name. Times are in milliseconds and memory in megabytes.
-    func measure(rounds count: Int) async throws -> (values: [String: Double], kinds: [String: Kind]) {
+    /// Without `idle` it leaves out what is measured after a pause.
+    func measure(rounds count: Int, idle measuresIdle: Bool) async throws -> (values: [String: Double], kinds: [String: Kind]) {
         var rounds: [Round] = []
         var use: DisplayRenderer.MemoryUse?
         var gpuMemory = 0
@@ -93,6 +94,7 @@ struct Replay {
             guard index == count - 1 else { continue }
             use = renderer.memoryUse
             gpuMemory = renderer.device.currentAllocatedSize
+            guard measuresIdle else { continue }
             try await Task.sleep(for: Self.idleTime)
             idle = Double(Resources.now.footprint)
             idleUse = renderer.memoryUse
@@ -113,14 +115,16 @@ struct Replay {
             "batch_p95_ms": batches.map { $0.percentile(0.95) }.median * 1000,
             "batch_p99_ms": batches.map { $0.percentile(0.99) }.median * 1000,
             "batch_max_ms": batches.map { $0.max() ?? 0 }.median * 1000,
-            "after_idle_max_ms": afterIdle * 1000,
             "footprint_peak_MB": Double(Resources.now.peakFootprint) / megabyte,
-            "footprint_idle_MB": idle / megabyte,
             "gpu_memory_MB": Double(gpuMemory) / megabyte,
         ]
-        if let use, let idleUse {
+        if let use {
             values["images_kept_MB"] = Double(use.kept) / megabyte
             values["images_allocated_MB"] = Double(use.allocated) / megabyte
+        }
+        if let idleUse {
+            values["after_idle_max_ms"] = afterIdle * 1000
+            values["footprint_idle_MB"] = idle / megabyte
             values["images_idle_MB"] = Double(idleUse.idle) / megabyte
         }
         var kinds: [String: Kind] = [:]
