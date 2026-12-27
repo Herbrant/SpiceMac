@@ -19,4 +19,18 @@ struct SessionTests {
         }
         #expect(caches.count == 16 && dictionaries.count == 16)
     }
+
+    @Test func secureChannels() throws {
+        var info = ConnectionInfo(host: "vm", port: 5900, tlsPort: 5901)
+        #expect(try !ChannelLink.usesTLS(.main, info))
+        info.secureChannels = [.main]
+        #expect(try ChannelLink.usesTLS(.main, info))
+        #expect(try !ChannelLink.usesTLS(.display, info))
+        info.port = nil
+        #expect(try ChannelLink.usesTLS(.display, info))
+        // Not in the clear: the password would follow.
+        info = ConnectionInfo(host: "vm", port: 5900)
+        info.secureChannels = [.main]
+        #expect(throws: SessionError.refused(.needSecured)) { try ChannelLink.usesTLS(.main, info) }
+    }
 }

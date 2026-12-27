@@ -41,12 +41,18 @@ final class ChannelLink: Sendable {
         let request = LinkRequest(
             connectionID: connectionID, channel: type, channelID: id,
             commonCapabilities: commonCapabilities, channelCapabilities: CapabilitySet(bits: capabilities))
-        let secure = info.port == nil || (info.tlsPort != nil && info.secureChannels.contains(type))
+        let secure = try usesTLS(type, info)
         do {
             return try await open(type, request, info: info, secure: secure)
         } catch SessionError.refused(.needSecured) where !secure && info.tlsPort != nil {
             return try await open(type, request, info: info, secure: true)
         }
+    }
+
+    /// Never in the clear when the connection asks for TLS, even if it does not say on which port.
+    static func usesTLS(_ type: ChannelType, _ info: ConnectionInfo) throws -> Bool {
+        if info.secureChannels.contains(type), info.tlsPort == nil { throw SessionError.refused(.needSecured) }
+        return info.port == nil || info.secureChannels.contains(type)
     }
 
     private static func open(
