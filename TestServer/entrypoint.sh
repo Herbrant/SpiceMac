@@ -42,10 +42,17 @@ chmod 644 /out/*.vv
 
 python3 /proxy.py &
 
+# Without a tablet the guest has only a relative mouse, like a Proxmox VM without spice-vdagent.
+TABLET='-usb -device usb-tablet'
+[ "${GUEST_POINTER:-absolute}" = absolute ] || TABLET=
+
 echo "SPICE test server: plain 5930, TLS 5931, proxy 3128"
+# TABLET and QEMU_OPTIONS are lists.
+# shellcheck disable=SC2086
 exec qemu-system-x86_64 \
     -machine pc -accel tcg,thread=multi -m 512 -name metalspice-test \
     -cdrom /guest.iso -boot d -display none -monitor none -serial none \
-    -vga qxl -usb -device usb-tablet -nic none \
+    -vga qxl $TABLET -nic none \
     -object "secret,id=ticket,data=$PASSWORD" \
+    ${QEMU_OPTIONS:-} \
     -spice "port=5930,tls-port=5931,addr=0.0.0.0,x509-dir=$PKI,password-secret=ticket${SPICE_OPTIONS:+,$SPICE_OPTIONS}"
