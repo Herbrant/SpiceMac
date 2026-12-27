@@ -53,6 +53,17 @@ struct ConnectionInfoTests {
         #expect(info.secureChannels == [.main, .inputs])
     }
 
+    /// Nothing can be added to the request for the proxy.
+    @Test func hostsOfOneLine() throws {
+        #expect(throws: ConnectionInfo.ParseError.invalidValue("host")) {
+            try ConnectionInfo(virtViewerFile: "[virt-viewer]\ntype=spice\nport=1\nhost=a\\r\\nX-Header: 1")
+        }
+        for host in ["a%0D%0Ab", "a%E2%80%AEb"] {
+            let url = try #require(URL(string: "spice://\(host):5900"))
+            #expect(throws: ConnectionInfo.ParseError.self) { try ConnectionInfo(url: url) }
+        }
+    }
+
     @Test func rejectedFiles() {
         func error(_ text: String) -> ConnectionInfo.ParseError? {
             #expect(throws: ConnectionInfo.ParseError.self) { try ConnectionInfo(virtViewerFile: text) }

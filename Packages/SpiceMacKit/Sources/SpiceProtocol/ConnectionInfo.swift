@@ -74,7 +74,7 @@ extension ConnectionInfo {
         guard !values.isEmpty else { throw ParseError.notAConnectionFile }
         let type = values["type"] ?? ""
         guard type.lowercased() == "spice" else { throw ParseError.unsupportedType(type) }
-        guard let host = values["host"], !host.isEmpty else { throw ParseError.missingHost }
+        let host = try Self.host(values["host"])
 
         self.init(
             host: host, port: try Self.port("port", values["port"]),
@@ -97,7 +97,7 @@ extension ConnectionInfo {
               let scheme = components.scheme?.lowercased(), scheme == "spice" || scheme == "spice+tls" else {
             throw ParseError.unsupportedType(url.scheme ?? "")
         }
-        guard var host = components.host, !host.isEmpty else { throw ParseError.missingHost }
+        var host = try Self.host(components.host)
         if host.hasPrefix("["), host.hasSuffix("]") { host = String(host.dropFirst().dropLast()) }
 
         self.init(host: host)
@@ -139,6 +139,15 @@ extension ConnectionInfo {
             }
         }
         return result
+    }
+
+    /// A proxy gets it in the lines of an HTTP request: another line would be another header.
+    private static func host(_ value: String?) throws -> String {
+        guard let value, !value.isEmpty else { throw ParseError.missingHost }
+        guard value.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }) else {
+            throw ParseError.invalidValue("host")
+        }
+        return value
     }
 
     /// Unused ports are written as an empty value, 0 or -1.
