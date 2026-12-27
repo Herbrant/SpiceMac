@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compares the speed and the memory of two versions of the client on the same recordings.
 
-usage: scripts/benchmark.py [--runs 10] [--rounds 3] base new recording...
+usage: scripts/benchmark.py [--runs 10] [--rounds 3] [--all] base new recording...
 
 `base` and `new` are commits, or `.` for the working copy. Each version runs in a new process, in turn
 with the other, so that heat and other programs weigh on both. For each measure it prints the medians
@@ -58,7 +58,7 @@ def interval(base, new):
     return changes[50], changes[1949]
 
 
-def compare(name, base, new):
+def compare(name, base, new, show_all):
     a, b = statistics.median(base), statistics.median(new)
     low, high = interval(base, new)
     scale = a if a else 1
@@ -70,15 +70,17 @@ def compare(name, base, new):
         mark = "+"
     elif certain and change > REGRESSION and name not in DETAILS:
         mark = "-"
+    if mark == " " and not show_all:
+        return
     note = " (needs a quiet Mac)" if name.startswith(SENSITIVE) else ""
     print(f"| {mark} | {name}{note} | {a:.3f} | {b:.3f} | {change:+.1%} | {low / scale:+.1%} … {high / scale:+.1%} |")
-    return mark
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--runs", type=int, default=10)
     parser.add_argument("--rounds", type=int, default=3)
+    parser.add_argument("--all", action="store_true", help="also show what did not change")
     parser.add_argument("base")
     parser.add_argument("new")
     parser.add_argument("recordings", nargs="+")
@@ -102,7 +104,7 @@ def main():
                 samples[side].append(json.loads(run(str(tools[side]), *command, *extra)))
         print("| | Measure | Base | New | Change | 95% |\n|---|---|---|---|---|---|")
         for name in sorted(samples[0][0].keys() & samples[1][0].keys()):
-            compare(name, *([sample[name] for sample in side if name in sample] for side in samples))
+            compare(name, *([sample[name] for sample in side if name in sample] for side in samples), options.all)
     sys.exit(failed)
 
 

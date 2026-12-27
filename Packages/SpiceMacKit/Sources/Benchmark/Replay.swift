@@ -87,6 +87,7 @@ struct Replay {
         var gpuMemory = 0
         var idle = 0.0
         var afterIdle = 0.0
+        var ended = 0.0
         var idleUse: DisplayRenderer.MemoryUse?
         for index in 0 ..< count {
             let renderer = try DisplayRenderer { _ in }
@@ -103,6 +104,7 @@ struct Replay {
             for index in recording.batches.indices.prefix(10) { _ = try draw(index, on: renderer, &again) }
             afterIdle = again.batches.max() ?? 0
             _ = await renderer.snapshot()
+            ended = try await Self.footprintAfterEnd(of: renderer)
         }
         let batches = rounds.map(\.batches)
         let megabyte = Double(1 << 20)
@@ -125,11 +127,19 @@ struct Replay {
         if let idleUse {
             values["after_idle_max_ms"] = afterIdle * 1000
             values["footprint_idle_MB"] = idle / megabyte
+            values["footprint_ended_MB"] = ended / megabyte
             values["images_idle_MB"] = Double(idleUse.idle) / megabyte
         }
         var kinds: [String: Kind] = [:]
         for (name, kind) in rounds.flatMap(\.kinds) where kind.time < kinds[name]?.time ?? .infinity { kinds[name] = kind }
         return (values, kinds)
+    }
+
+    /// When the session has ended, but its last picture is still on screen.
+    private static func footprintAfterEnd(of renderer: DisplayRenderer) async throws -> Double {
+        try await Task.sleep(for: .milliseconds(300))
+        defer { withExtendedLifetime(renderer) {} }
+        return Double(Resources.now.footprint)
     }
 
     /// Depends on every pixel of the picture after each batch.
