@@ -37,6 +37,7 @@ TestServer/run.sh                                # SPICE server in Docker, conne
 TestServer/run.sh video ['spice:mjpeg']           # SPICE server that plays a video, out/video.vv
 TestServer/run.sh desktop                        # guest with X11 and spice-vdagent, behind SSH too
 TestServer/run.sh stop                           # all of them
+scripts/usb-helper.sh start                      # USB helper for the Debug build, asks for the password
 METALSPICE_SNAPSHOT=/tmp/guest.png swift test --filter drawsTheGuest   # look at the picture
 ```
 
@@ -65,6 +66,9 @@ C code of spice-common. The flaws of that code are left out of the cases: see `d
   `InputSender` (thread-safe, merges motions when the server is behind), `GuestAgent` (messages of
   spice-vdagent), `ClipboardSharing` (the policy: the guest hears of a copy on the Mac at once, but
   gets it only when it pastes).
+- `SpiceUSB`: `USBDevice` is a device taken from macOS. `HostUSBDevice` does it with IOUSBHost and
+  needs root, so it runs in the `USBHelper` tool; `RemoteUSBDevice` is the same device seen from the
+  application, through XPC. No dependency on the other modules: the helper must stay small.
 - `SpiceRenderer`: `DisplayRenderer` implements `DisplaySink`, `ImageStore` decodes and caches images,
   `VideoDecoder` wraps VideoToolbox, `Rasterizer` makes the coverage of lines, text and masks.
 - `Benchmark`: command line tool, not part of the application.
@@ -78,6 +82,12 @@ Path of a video: `VideoDecoder` turns each frame into NV12 textures without copi
 draws them on the surface. Frames are shown at once; `StreamReporter` tells the server how late they
 are, so that it adapts the quality. A stream that cannot be decoded throws `UnplayableVideo`: the
 server is told, and the session goes on.
+
+USB: each redirection channel of the guest is a `USBPort`, open from the start because the password
+of the connection can expire. It speaks usbredir with the guest and drives a `USBDevice`. The data of
+the guest is interpreted there, in the application, and never by the helper. A connection to the helper
+has one device: when it ends, for a crash too, macOS gets the device back. The tests use
+`SimulatedUSBDevice`, a disk and a keyboard that the Linux guest really uses.
 
 Monitors: a graphics card of the guest is a display channel with its own `DisplayRenderer`, and one
 card can show several monitors on one surface. `SessionModel` gives them numbers, and each number
@@ -97,6 +107,10 @@ Rules worth knowing:
 - Images are decoded in the order of the stream even when nothing shows them: GLZ and the caches
   refer to earlier ones.
 - The structures in `Pipelines.swift` must match those in `Shaders.metal`.
+- On macOS a reset makes a USB device disappear for a moment, and aborting one transfer aborts all
+  those of the endpoint. `USBPort` hides both from the guest.
+- Never close a display channel before its first message: the SPICE server crashes, and the virtual
+  machine with it. `ChannelLink.close` takes care of it.
 - What cannot be drawn is reported with `RendererEvent.unsupported`, never drawn wrong.
 - The LZ fixtures come from the C encoder of spice-common. Use the reference implementation for new
   codecs too, and list ported files in `THIRD_PARTY_NOTICES.md`.

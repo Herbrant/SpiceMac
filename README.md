@@ -16,12 +16,14 @@ bundled: no GTK, GLib or GStreamer.
 - Clipboard shared with the guest: text and images.
 - Guest resolution that follows the window, also at full Retina resolution, and a window for each
   monitor of the guest.
+- USB devices of the Mac in the virtual machine, for those who build from source: see
+  [USB devices](#usb-devices).
 - SSH tunnels, with your keys and your `~/.ssh/config`, for the servers that listen only locally.
 - A library of servers, with the passwords in the keychain. English and Italian.
 
 ## What is missing
 
-- USB redirection, audio.
+- Audio, and the USB devices that carry audio or video.
 - VP8 and VP9 video: macOS has no decoder for them, so the server uses another codec.
 
 ## In the virtual machine
@@ -36,6 +38,33 @@ Clipboard, resolution and monitors need the SPICE agent in the guest: `spice-vda
   menu Virtual Machine > Displays.
 - The guest knows that you copied something on the Mac, but gets it only when it pastes. What is
   copied in the guest comes to the Mac at once. Settings can turn this off.
+
+## USB devices
+
+A virtual machine can use the USB devices of your Mac: disks, security keys, serial adapters,
+printers. Choose them with the USB button of the window, or in the menu Virtual Machine > USB
+Devices. The Mac cannot use a device while the virtual machine has it, and gets it back when you
+disconnect it, close the window or quit.
+
+- The virtual machine needs a USB redirection device for each device to use at the same time:
+  "USB Redirection" in virt-manager, a USB device of type "Spice Port" in Proxmox VE.
+- The volumes of a disk are unmounted first. If a file is open, the disk stays with the Mac.
+- Webcams, microphones and headsets do not work: their traffic cannot wait for the network.
+
+macOS lets only root take a device from its drivers, so a small helper does it. It accepts only
+MetalSpice, for the user in front of the Mac, and does nothing but move data to and from the device.
+There is no installer yet. After building the application, start the helper from Terminal:
+
+```sh
+scripts/usb-helper.sh start    # asks for the administrator password
+scripts/usb-helper.sh stop     # removes it
+```
+
+It serves the copy of the application that you have just built, so start it again after another build.
+It is gone when the Mac restarts.
+
+> This has been tested with simulated devices only. Taking real ones from macOS has not been tried yet:
+> start with a device that holds nothing important.
 
 ## Build
 

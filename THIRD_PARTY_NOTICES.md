@@ -22,6 +22,14 @@ General Public License 2.1 or later.
 - `GLZDecoder.swift` is a Swift port of `src/decode-glz.c` and `src/decode-glz-tmpl.c`.
 - `GuestAgent.swift` counts the clipboard grabs like `src/channel-main.c`. No code was copied.
 
+## usbredir
+
+<https://gitlab.freedesktop.org/spice/usbredir>, Copyright 2010-2012 Red Hat, Inc., GNU Lesser General
+Public License 2.1 or later.
+
+- `USBMessage.swift` follows `docs/usb-redirection-protocol.md` and `usbredirparser/usbredirproto.h`.
+- `USBPort.swift` answers like `usbredirhost/usbredirhost.c`. No code was copied.
+
 ## X.Org
 
 The lines in `Rasterizer.swift` cover the same pixels as `mi/mizerline.c` of the X server, which
