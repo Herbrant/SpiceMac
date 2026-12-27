@@ -92,7 +92,7 @@ final class ImageStore {
     private func decode(_ image: Image) throws -> PixelBuffer {
         let plain = PixelLayout(width: image.width, height: image.height)
         func allocate(_ layout: PixelLayout) throws -> PixelBuffer {
-            try staging.allocate(layout, persistent: image.cache)
+            try staging.allocate(layout, for: image.cache ? .cache : .batch)
         }
         switch image.content {
         case .fromCache, .surface: preconditionFailure("not a compressed image")
@@ -133,10 +133,10 @@ final class ImageStore {
         }
     }
 
-    /// The next images can use the pixels of this one, hence the persistent memory.
+    /// The next images can use the pixels of this one, even if the server does not keep it.
     private func decodeGLZ(_ data: Data, _ image: Image) throws -> PixelBuffer {
         try glz.decode(data, palette: nil, width: image.width, height: image.height) { layout in
-            let result = try staging.allocate(layout, persistent: true)
+            let result = try staging.allocate(layout, for: image.cache ? .cache : .dictionary)
             return (result, result.pixels)
         }.storage
     }
@@ -162,7 +162,7 @@ final class ImageStore {
             return cached
         case .bitmap(let bitmap):
             let result = try staging.allocateCoverage(
-                width: bitmap.width, height: bitmap.height, persistent: image.cache)
+                width: bitmap.width, height: bitmap.height, for: image.cache ? .cache : .batch)
             try Rasterizer.expand(bitmap, result.bytes)
             if image.cache { masks[image.id] = result }
             return result

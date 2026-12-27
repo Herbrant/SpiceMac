@@ -100,8 +100,18 @@ struct Coverage {
 
 /// Memory for the images on their way to the GPU.
 final class StagingMemory {
-    /// Small images share a block. The ones that last share smaller blocks, because a single image
-    /// keeps the whole block alive.
+    /// How long an image is needed.
+    enum Lifetime {
+        /// Until the commands of the batch complete.
+        case batch
+        /// Until the server has compressed some millions of other pixels.
+        case dictionary
+        /// Until the server says so, which can be never.
+        case cache
+    }
+
+    /// Small images share a block with those that last as long, because a single one keeps the whole
+    /// block alive.
     private struct Arena {
         let blockSize: Int
         var block: MemoryBlock?
@@ -111,7 +121,8 @@ final class StagingMemory {
     private let device: any MTLDevice
     private let pool = MemoryBlock.Pool()
     private var transient = Arena(blockSize: 4 << 20)
-    private var persistent = Arena(blockSize: 1 << 20)
+    private var dictionary = Arena(blockSize: 1 << 20)
+    private var cache = Arena(blockSize: 1 << 20)
     /// What the commands encoded so far read.
     private struct Used: @unchecked Sendable {
         var blocks: [MemoryBlock] = []
@@ -127,22 +138,25 @@ final class StagingMemory {
     /// Bytes of the blocks, and of those that nothing uses.
     var use: (allocated: Int, idle: Int) { pool.use }
 
-    /// `persistent` is for images that outlive the current batch.
-    func allocate(_ layout: PixelLayout, persistent: Bool = false) throws -> PixelBuffer {
-        let (block, offset) = try allocate(bytes: layout.count * 4, persistent: persistent)
+    func allocate(_ layout: PixelLayout, for lifetime: Lifetime = .batch) throws -> PixelBuffer {
+        let (block, offset) = try allocate(bytes: layout.count * 4, for: lifetime)
         return PixelBuffer(block: block, offset: offset, layout: layout)
     }
 
     /// Zeroed memory.
-    func allocateCoverage(width: Int, height: Int, persistent: Bool = false) throws -> Coverage {
-        let (block, offset) = try allocate(bytes: width * height, persistent: persistent)
+    func allocateCoverage(width: Int, height: Int, for lifetime: Lifetime = .batch) throws -> Coverage {
+        let (block, offset) = try allocate(bytes: width * height, for: lifetime)
         let result = Coverage(block: block, offset: offset, width: width, height: height)
         result.bytes.initialize(repeating: 0)
         return result
     }
 
-    private func allocate(bytes: Int, persistent isPersistent: Bool) throws -> (MemoryBlock, Int) {
-        isPersistent ? try allocate(bytes, in: &persistent) : try allocate(bytes, in: &transient)
+    private func allocate(bytes: Int, for lifetime: Lifetime) throws -> (MemoryBlock, Int) {
+        switch lifetime {
+        case .batch: try allocate(bytes, in: &transient)
+        case .dictionary: try allocate(bytes, in: &dictionary)
+        case .cache: try allocate(bytes, in: &cache)
+        }
     }
 
     private func allocate(_ bytes: Int, in arena: inout Arena) throws -> (MemoryBlock, Int) {

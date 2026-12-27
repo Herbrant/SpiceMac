@@ -85,6 +85,15 @@ five are synthetic, `work` is a Linux desktop with terminals at 1920×1080.
 The first renderer of a process takes 6.1 ms, the next ones 0.4 ms. Splitting 32 MB into messages of
 4 MB takes 33 ms.
 
+### Optimizations
+
+What each change gave, as measured by `scripts/benchmark.py`.
+
+| | Session | Before | After |
+|---|---|---|---|
+| An arena for each lifetime of the images | `icons`, memory for images | 217 MB | 18 MB |
+| | `icons`, peak | 344 MB | 144 MB |
+
 ## Decisions
 
 - **Images are decoded by the CPU, not by compute shaders.** In QUIC and LZ each pixel depends on
