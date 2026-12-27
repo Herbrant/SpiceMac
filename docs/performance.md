@@ -159,7 +159,7 @@ Windows with the QXL driver, and with large contents of the clipboard.
 - **Drawing at the same time, on the GPU, what does not overlap.** With a barrier only before what
   touches an earlier drawing, `copies` goes from 29 to 5.4 ms of GPU and `icons` from 13 to 8, but
   `work` stays the same and `offscreen` takes 13% more instructions: each barrier costs the CPU about
-  5000. It is on the local branch `perf/concurrent-gpu-rejected`.
+  5000.
 - **Flushing the texture cache when a video ends.** The footprint is 15.7 MB without it and 15.9 with
   it: the frames are already gone.
 - **A smaller cache of images.** The largest session kept 16 MB of the 128 allowed, so a lower limit
