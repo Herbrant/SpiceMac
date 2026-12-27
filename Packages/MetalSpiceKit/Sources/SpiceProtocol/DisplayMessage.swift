@@ -81,12 +81,27 @@ public struct VideoStream: Sendable, Equatable {
     public let topDown: Bool
     public let destination: Rect
     public let clip: Clip
+
+    public init(id: UInt32, surfaceID: UInt32, codec: UInt8, topDown: Bool, destination: Rect, clip: Clip) {
+        self.id = id
+        self.surfaceID = surfaceID
+        self.codec = codec
+        self.topDown = topDown
+        self.destination = destination
+        self.clip = clip
+    }
 }
 
 public struct Monitor: Sendable, Equatable {
     public let id: UInt32
     public let surfaceID: UInt32
     public let frame: Rect
+
+    public init(id: UInt32, surfaceID: UInt32, frame: Rect) {
+        self.id = id
+        self.surfaceID = surfaceID
+        self.frame = frame
+    }
 }
 
 public enum DisplayMessage: Sendable, Equatable {
