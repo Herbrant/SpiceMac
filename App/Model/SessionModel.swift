@@ -105,6 +105,8 @@ final class SessionModel: Identifiable {
         attempt += 1
         let attempt = attempt
 
+        // Ready by the time the server answers.
+        Task.detached(priority: .userInitiated) { DisplayRenderer.prepare() }
         let session = SpiceSession(info: info) { [weak self] channel in
             let frames = FrameSignal { [weak self] in self?.frameReady(channel) }
             let renderer = try DisplayRenderer { [weak self] event in

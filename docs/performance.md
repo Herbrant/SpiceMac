@@ -103,6 +103,8 @@ What each change gave, as measured by `scripts/benchmark.py`.
 | LZ and GLZ copy runs of pixels at once | Photograph in LZ | 4.5 ms | 1.2 ms |
 | | Desktop in GLZ | 1.5 ms | 1.1 ms |
 | | `icons`, CPU | 177 ms | 21 ms |
+| The shaders are prepared once, while the connection opens | `micro`, first renderer of the application | 25–50 ms | 0.1 ms |
+| | `micro`, next renderers | 0.45 ms | 0.10 ms |
 
 `sizes` draws 60 images from 200×150 to 1600×900.
 
@@ -123,3 +125,6 @@ What each change gave, as measured by `scripts/benchmark.py`.
   3.6 ms instead of 1.7, to save 9 MB.
 - **Decoding the images of a batch in parallel.** None of the 45 batches with images, in the
   recordings of the test servers, has more than one: there is nothing to do at the same time.
+- **Copying more bytes at once in LZ4, or making the pixels opaque while they are decoded.** No gain
+  that can be measured, with up to 13% more instructions: nine matches out of ten copy less than ten
+  bytes, and `LZ4Decoder` already treats them well.

@@ -67,7 +67,14 @@ enum CopyMode: UInt32, CaseIterable {
     case put, rop, key, blend
 }
 
+/// What all the renderers share: making it takes much longer than the rest of a renderer.
 struct Pipelines {
+    /// Made by the first who needs it, while the others wait.
+    static let shared = Result { try Pipelines() }
+
+    let device: any MTLDevice
+    let nearest: any MTLSamplerState
+    let linear: any MTLSamplerState
     let fill: any MTLComputePipelineState
     let capture: any MTLComputePipelineState
     let combine: any MTLComputePipelineState
@@ -75,7 +82,18 @@ struct Pipelines {
     let present: any MTLRenderPipelineState
     private let copies: [any MTLComputePipelineState]
 
-    init(device: any MTLDevice) throws {
+    private init() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw RendererError.noGPU }
+        func filter(_ mode: MTLSamplerMinMagFilter) throws -> any MTLSamplerState {
+            let descriptor = MTLSamplerDescriptor()
+            descriptor.minFilter = mode
+            descriptor.magFilter = mode
+            guard let state = device.makeSamplerState(descriptor: descriptor) else { throw RendererError.noGPU }
+            return state
+        }
+        self.device = device
+        nearest = try filter(.nearest)
+        linear = try filter(.linear)
         let library = try device.makeDefaultLibrary(bundle: .module)
         func compute(_ name: String, _ constants: MTLFunctionConstantValues? = nil) throws -> any MTLComputePipelineState {
             let function = try library.makeFunction(name: name, constantValues: constants ?? MTLFunctionConstantValues())

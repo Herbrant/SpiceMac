@@ -59,7 +59,6 @@ public final class DisplayRenderer: DisplaySink, @unchecked Sendable {
     public let device: any MTLDevice
     private let queue: any MTLCommandQueue
     private let pipelines: Pipelines
-    private let filters: (nearest: any MTLSamplerState, linear: any MTLSamplerState)
     private let notify: @Sendable (RendererEvent) -> Void
     private let front = Mutex(Front())
     /// Called with the time in seconds that the GPU spent on each batch, to measure it.
@@ -96,22 +95,17 @@ public final class DisplayRenderer: DisplaySink, @unchecked Sendable {
     private var primaryChanged = false
     private var reported: Set<String> = []
 
+    /// Makes in advance what the renderers share. It can take a while: never on the main thread.
+    public static func prepare() { _ = Pipelines.shared }
+
     public init(notify: @escaping @Sendable (RendererEvent) -> Void) throws {
-        guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else {
-            throw RendererError.noGPU
-        }
-        func filter(_ mode: MTLSamplerMinMagFilter) throws -> any MTLSamplerState {
-            let descriptor = MTLSamplerDescriptor()
-            descriptor.minFilter = mode
-            descriptor.magFilter = mode
-            guard let state = device.makeSamplerState(descriptor: descriptor) else { throw RendererError.noGPU }
-            return state
-        }
+        let pipelines = try Pipelines.shared.get()
+        let device = pipelines.device
+        guard let queue = device.makeCommandQueue() else { throw RendererError.noGPU }
         self.device = device
         self.queue = queue
         self.notify = notify
-        pipelines = try Pipelines(device: device)
-        filters = (try filter(.nearest), try filter(.linear))
+        self.pipelines = pipelines
         staging = StagingMemory(device: device)
         images = ImageStore(staging: staging)
         var cache: CVMetalTextureCache?
@@ -633,7 +627,7 @@ public final class DisplayRenderer: DisplaySink, @unchecked Sendable {
             znear: 0, zfar: 1))
         encoder.setVertexBytes(&visible, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
         encoder.setFragmentTexture(view, index: 0)
-        encoder.setFragmentSamplerState(exact ? filters.nearest : filters.linear, index: 0)
+        encoder.setFragmentSamplerState(exact ? pipelines.nearest : pipelines.linear, index: 0)
         encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         encoder.endEncoding()
         return commands
