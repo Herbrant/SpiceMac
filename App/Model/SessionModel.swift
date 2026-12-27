@@ -93,10 +93,10 @@ final class SessionModel: Identifiable {
         unsupportedFeatures = []
         usbPorts = 0
         usbError = nil
-        capturingScreen = nil
         pointers = [:]
         renderers = [:]
         monitors = [:]
+        releasePointer()
         agentLost()
 
         let session = SpiceSession(info: info) { [weak self] channel in
@@ -121,9 +121,9 @@ final class SessionModel: Identifiable {
 
     func disconnect() {
         task?.cancel()
-        capturingScreen = nil
-        agentLost()
         state = .disconnected
+        releasePointer()
+        agentLost()
     }
 
     /// Returns when the connection and its SSH tunnel are closed.
@@ -152,13 +152,13 @@ final class SessionModel: Identifiable {
             throw TransportError.closed
         } catch {
             guard !Task.isCancelled else { return }
-            capturingScreen = nil
             agentLost()
             if error as? SessionError == .authenticationFailed, info.proxy == nil {
                 state = .needsPassword(retry: !(info.password ?? "").isEmpty)
             } else {
                 state = .failed(ErrorText.describe(error, info: info), wasConnected: state == .connected)
             }
+            releasePointer()
         }
     }
 
@@ -190,6 +190,12 @@ final class SessionModel: Identifiable {
             default: break
             }
         }
+    }
+
+    /// The views give the pointer back to macOS: without it nobody could reach the button to reconnect.
+    private func releasePointer() {
+        capturingScreen = nil
+        allViews.forEach { $0.pointerChanged() }
     }
 
     private func agentLost() {
