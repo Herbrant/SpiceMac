@@ -58,6 +58,10 @@ public enum ServerMessage {
     public enum Cursor: UInt16 {
         case initialize = 101, reset, set, move, hide, trail, invalidateOne, invalidateAll
     }
+
+    public enum USB: UInt16 {
+        case data = 101
+    }
 }
 
 /// Messages sent by the client.
@@ -91,6 +95,10 @@ public enum ClientMessage {
         public static let mousePosition: UInt16 = 112
         public static let mousePress: UInt16 = 113
         public static let mouseRelease: UInt16 = 114
+    }
+
+    public enum USB {
+        public static let data: UInt16 = 101
     }
 }
 
