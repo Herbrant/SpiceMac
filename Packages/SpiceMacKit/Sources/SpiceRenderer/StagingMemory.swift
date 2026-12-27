@@ -18,6 +18,8 @@ final class MemoryBlock: Sendable {
         private struct State {
             var idle: [Int: [Memory]] = [:]
             var size = 0
+            /// Idle or not.
+            var allocated = 0
         }
 
         private let state = Mutex(State())
@@ -33,11 +35,18 @@ final class MemoryBlock: Sendable {
         func give(_ memory: Memory) {
             let size = memory.buffer.length
             state.withLock { state in
-                guard state.size + size <= Self.maximumIdleSize else { return }
+                guard state.size + size <= Self.maximumIdleSize else {
+                    state.allocated -= size
+                    return
+                }
                 state.size += size
                 state.idle[size, default: []].append(memory)
             }
         }
+
+        func created(_ size: Int) { state.withLock { $0.allocated += size } }
+
+        var use: (allocated: Int, idle: Int) { state.withLock { ($0.allocated, $0.size) } }
     }
 
     private let memory: Memory
@@ -53,6 +62,7 @@ final class MemoryBlock: Sendable {
                 throw RendererError.outOfMemory
             }
             memory = Memory(buffer: buffer)
+            pool.created(buffer.length)
         }
         self.pool = pool
     }
@@ -113,6 +123,9 @@ final class StagingMemory {
     init(device: any MTLDevice) {
         self.device = device
     }
+
+    /// Bytes of the blocks, and of those that nothing uses.
+    var use: (allocated: Int, idle: Int) { pool.use }
 
     /// `persistent` is for images that outlive the current batch.
     func allocate(_ layout: PixelLayout, persistent: Bool = false) throws -> PixelBuffer {

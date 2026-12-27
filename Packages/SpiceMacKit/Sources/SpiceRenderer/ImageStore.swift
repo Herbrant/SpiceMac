@@ -46,6 +46,22 @@ final class ImageStore {
         cachedPixels = 0
     }
 
+    /// Bytes of the images kept, each one counted once.
+    var keptBytes: Int {
+        struct Place: Hashable {
+            let block: ObjectIdentifier
+            let offset: Int
+        }
+        var sizes: [Place: Int] = [:]
+        for image in Array(images.values) + glz.kept {
+            sizes[Place(block: ObjectIdentifier(image.block), offset: image.offset)] = image.layout.count * 4
+        }
+        for mask in masks.values {
+            sizes[Place(block: ObjectIdentifier(mask.block), offset: mask.offset)] = mask.width * mask.height
+        }
+        return sizes.values.reduce(0, +)
+    }
+
     private static func cost(_ width: Int, _ height: Int) -> Int { width * height + minimumCost }
 
     /// Before the memory is taken: a few bytes can become a huge image.

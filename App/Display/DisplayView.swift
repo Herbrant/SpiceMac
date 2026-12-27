@@ -1,6 +1,7 @@
 import AppKit
 import Carbon.HIToolbox
 import Metal
+import os
 import QuartzCore
 import SpiceClient
 import SpiceProtocol
@@ -28,6 +29,7 @@ final class DisplayView: NSView {
     /// Active while the pointer is captured, and to get what AppKit keeps for itself.
     private var eventMonitor: Any?
 
+    private static let signposter = OSSignposter(subsystem: "SpiceMac", category: "view")
     private static let invisibleCursor = NSCursor(
         image: NSImage(size: NSSize(width: 1, height: 1), flipped: false) { _ in true }, hotSpot: .zero)
 
@@ -178,6 +180,8 @@ final class DisplayView: NSView {
     // MARK: Pointer
 
     func pointerChanged() {
+        let signpost = Self.signposter.beginInterval("pointer")
+        defer { Self.signposter.endInterval("pointer", signpost) }
         let pointer = session.pointer(on: number)
         // Points for each pixel of the guest.
         let scale = (geometry?.scale ?? 1) / backingScale
@@ -406,6 +410,12 @@ extension DisplayView: @MainActor CAMetalDisplayLinkDelegate {
                 guest: CGSize(width: area.width, height: area.height),
                 container: CGSize(width: texture.width, height: texture.height)),
               let commands = renderer.present(monitor, on: texture, viewport: geometry.frame) else { return }
+        // From here to the event: how long a picture takes to be seen.
+        if Self.signposter.isEnabled {
+            update.drawable.addPresentedHandler { [signposter = Self.signposter] drawable in
+                if drawable.presentedTime > 0 { signposter.emitEvent("presented") }
+            }
+        }
         commands.present(update.drawable)
         commands.commit()
     }

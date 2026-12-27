@@ -49,7 +49,7 @@ transport, session or renderer. A SPICE server keeps one client: a test or an ap
 disconnects the previous one.
 
 `Benchmark` records and replays sessions: see `docs/performance.md`, and measure before and after a
-change to decoders or renderer. Recordings show what was on the screen: never commit them.
+change to decoders or renderer with `scripts/benchmark.py`. Recordings show what was on the screen: never commit them.
 
 `Tests/Reference/build.sh` rebuilds the expected results of codecs and drawing operations with the
 C code of spice-common. The flaws of that code are left out of the cases: see `drawings.c`.

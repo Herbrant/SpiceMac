@@ -11,15 +11,31 @@ swift build -c release --product Benchmark
 B=.build/out/Products/Release/Benchmark
 
 $B record ../../TestServer/out/proxy.vv /tmp/session.rec 20 auto "wait 5;text ls -l"
+$B synthesize /tmp/synthetic                     # sessions that the test servers do not have
 $B replay /tmp/session.rec 5
+$B hash /tmp/session.rec                         # changes if any batch draws another pixel
 $B picture /tmp/session.rec /tmp/session.png
+$B micro                                         # what a recording does not show
 ```
 
 A recording holds the messages of the display channel, so a replay needs neither network nor
-server. It also holds everything that was on the screen: never commit one.
+server. It also holds everything that was on the screen: never commit one. Those of `synthesize` are
+always the same and hold nothing private. The two pictures that it writes are for
+`Tests/Reference/build.sh`, which makes a recording for each codec.
+
+To compare two versions:
+
+```sh
+scripts/benchmark.py main . /tmp/synthetic/*.rec /tmp/session.rec micro
+```
+
+A change for performance goes in only if its measure improves by 10% at least (or 8 MB) beyond the
+noise, no other one loses more than 3%, and the pictures stay the same. What does not make it is
+written below, with its numbers. Trust instructions, CPU time and memory even while the Mac is in use;
+the other times only when it is quiet.
 
 The renderer marks its work with signposts (subsystem `SpiceMac`: `decode`, `video frame`,
-`commit`). To see them in Instruments:
+`commit`), the application its own (`pointer`, `presented`). To see them in Instruments:
 
 ```sh
 xcrun xctrace record --template Blank --instrument os_signpost --output /tmp/session.trace \
@@ -28,14 +44,15 @@ xcrun xctrace record --template Blank --instrument os_signpost --output /tmp/ses
 
 ## Images
 
-One picture of 1920×1080, decoded by one CPU core. In brackets, the C decoder of spice-common.
+The two pictures of `synthesize`, 1920×1080, decoded by one CPU core. In brackets, the C decoder of
+spice-common.
 
 | | Photograph | Size | Desktop with text | Size |
 |---|---|---|---|---|
-| QUIC | 17.3 ms (19.8–20.6) | 1858 kB | 2.2 ms (3.6–3.7) | 371 kB |
-| LZ | 4.2 ms | 5864 kB | 0.83 ms | 191 kB |
-| GLZ | 4.2 ms | 5635 kB | 0.78 ms | 116 kB |
-| LZ4 | 4.2 ms | 5939 kB | 1.06 ms | 272 kB |
+| QUIC | 16.9 ms (17.2) | 3583 kB | 4.3 ms (5.0) | 742 kB |
+| LZ | 3.8 ms | 6036 kB | 1.3 ms | 176 kB |
+| GLZ | 4.2 ms | 5995 kB | 1.2 ms | 254 kB |
+| LZ4 | 3.7 ms | 5862 kB | 1.6 ms | 351 kB |
 
 Drawing it takes the GPU 0.32 ms.
 
@@ -49,6 +66,25 @@ Drawing it takes the GPU 0.32 ms.
 | The application playing H.264, 1280×720 at 30 frames per second | 8% of a core | 4% |
 | The application on a still desktop | below 0.1% of a core | none |
 
+### Before the optimizations
+
+Medians of `replay`. "Allocated" and "kept" are the memory for images and the part of it that the
+server can still refer to; "idle" is the footprint after three seconds without messages. The first
+five are synthetic, `work` is a Linux desktop with terminals at 1920×1080.
+
+| | CPU | Instructions | GPU | Longest batch | Peak | Idle | Allocated | Kept |
+|---|---|---|---|---|---|---|---|---|
+| `copies`: 18000 small images | 19.4 ms | 426 M | 33 ms | 1.1 ms | 141 MB | 20 MB | 4 MB | 0 |
+| `scroll`: 120 steps | 3.3 ms | 55 M | 28 ms | 0.3 ms | 176 MB | 27 MB | 12 MB | 0 |
+| `offscreen`: 1200 copies of 64×64 | 6.9 ms | 1711 M | 103 ms | 0.8 ms | 428 MB | 87 MB | 64 MB | 0 |
+| `text`: 3000 lines | 63.7 ms | 2132 M | 16 ms | 1.2 ms | 122 MB | 19 MB | 4 MB | 0 |
+| `icons`: 6000 images, 750 to keep | 185 ms | 2679 M | 21 ms | 1.0 ms | 344 MB | 233 MB | 217 MB | 14 MB |
+| `work` | 12.5 ms | 171 M | 4 ms | 1.2 ms | 164 MB | 48 MB | 33 MB | 16 MB |
+| H.264 video, 219 frames | 75 ms | 508 M | 36 ms | 8.1 ms | 115 MB | 26 MB | 4 MB | 0 |
+
+The first renderer of a process takes 6.1 ms, the next ones 0.4 ms. Splitting 32 MB into messages of
+4 MB takes 33 ms.
+
 ## Decisions
 
 - **Images are decoded by the CPU, not by compute shaders.** In QUIC and LZ each pixel depends on
@@ -59,3 +95,8 @@ Drawing it takes the GPU 0.32 ms.
   setting.
 - **One thread for each channel.** Decoding images in parallel would shorten only the first picture
   of a large desktop.
+
+## Tried and rejected
+
+- **Decoding the images of a batch in parallel.** None of the 45 batches with images, in the
+  recordings of the test servers, has more than one: there is nothing to do at the same time.

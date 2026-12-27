@@ -26,11 +26,12 @@ struct Recording {
             defer { position += MemoryLayout<T>.size }
             return data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: position, as: T.self) }
         }
+        // The messages stay in the file, so that they do not count as memory of the client.
         while position < data.count {
             let type = try read(UInt16.self)
             let size = Int(try read(UInt32.self))
             guard size <= data.count - position else { throw MalformedData("truncated recording") }
-            append(type == 0 ? nil : Message(type: type, body: Data(data[position ..< position + size])))
+            append(type == 0 ? nil : Message(type: type, body: data[position ..< position + size]))
             position += size
         }
     }

@@ -36,6 +36,9 @@ public final class GLZDecoder<Storage> {
         pixelsKept = 0
     }
 
+    /// The memory of the images that the next ones can refer to.
+    package var kept: [Storage] { pictures.values.map(\.pixels.storage) }
+
     private struct Header {
         static var size: Int { 33 }
 

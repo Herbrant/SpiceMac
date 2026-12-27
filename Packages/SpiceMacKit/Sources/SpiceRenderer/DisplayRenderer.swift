@@ -64,6 +64,22 @@ public final class DisplayRenderer: DisplaySink, @unchecked Sendable {
     private let front = Mutex(Front())
     /// Called with the time in seconds that the GPU spent on each batch, to measure it.
     package var batchCompleted: (@Sendable (Double) -> Void)?
+    /// Whether the next `flush` has commands for the GPU. For the display channel only.
+    package var hasCommands: Bool { commands != nil }
+
+    /// Bytes of the memory for images. For the display channel only.
+    package struct MemoryUse: Sendable {
+        /// Of the images that the server can use again.
+        package let kept: Int
+        /// Of all the blocks, with those that wait to be used again.
+        package let allocated: Int
+        package let idle: Int
+    }
+
+    package var memoryUse: MemoryUse {
+        let blocks = staging.use
+        return MemoryUse(kept: images.keptBytes, allocated: blocks.allocated, idle: blocks.idle)
+    }
 
     // Confined to the display channel.
     private let staging: StagingMemory
