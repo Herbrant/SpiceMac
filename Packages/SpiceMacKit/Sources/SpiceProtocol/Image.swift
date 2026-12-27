@@ -74,6 +74,8 @@ public struct Image: Sendable, Equatable {
     public static let maximumSide = 16384
     /// Pixels of the past images that a GLZ image can refer to: the server is told at the start.
     public static let dictionaryPixels = 4 << 20
+    /// Decoded images the server may ask to reuse: 128 MB. It is told so at the start.
+    public static let cachePixels = 32 << 20
 
     public enum Content: Sendable, Equatable {
         case bitmap(Bitmap)

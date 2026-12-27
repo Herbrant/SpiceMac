@@ -30,8 +30,6 @@ public enum SessionEvent: Sendable {
 /// A connection to a virtual machine. Create a new one to reconnect.
 public final class SpiceSession: Sendable {
     private static let log = Logger(subsystem: "SpiceMac", category: "session")
-    /// Decoded images the server may ask to reuse: 128 MB.
-    private static let imageCachePixels: Int64 = 32 << 20
     /// The best first. The others need a decoder that macOS does not have.
     private static let videoCodecs: [VideoCodec] = [.h265, .h264, .motionJPEG]
     /// Graphics cards of a guest: more than anyone has, few enough to open them all.
@@ -278,7 +276,7 @@ public final class SpiceSession: Sendable {
     static func writeInitialization(of channel: UInt8, to writer: inout ByteWriter) {
         let cache = channel &+ 1
         writer.write(cache)
-        writer.write(imageCachePixels)
+        writer.write(Int64(Image.cachePixels))
         writer.write(cache)
         writer.write(Int32(Image.dictionaryPixels))
     }
@@ -340,20 +338,20 @@ public final class SpiceSession: Sendable {
 
     private func runCursor(_ link: ChannelLink) async throws {
         var pointer = PointerState()
-        var cache: [UInt64: CursorShape] = [:]
+        var cache = CursorCache()
         try await link.run { message in
             guard let message = try CursorMessage(message) else { return }
             switch message {
             case .set(let position, let visible, let shape, let resetCache):
-                if resetCache { cache = [:] }
+                if resetCache { cache = CursorCache() }
                 pointer.position = position
                 pointer.visible = visible
                 switch shape {
                 case .none: pointer.visible = false
                 case .inline(let shape, let keep):
                     pointer.shape = shape
-                    if keep { cache[shape.id] = shape }
-                case .cached(let id): pointer.shape = cache[id]
+                    if keep { try cache.keep(shape) }
+                case .cached(let id): pointer.shape = cache.shapes[id]
                 }
             case .move(let position):
                 pointer.position = position
@@ -361,12 +359,12 @@ public final class SpiceSession: Sendable {
             case .hide: pointer.visible = false
             case .reset:
                 pointer = PointerState()
-                cache = [:]
+                cache = CursorCache()
             case .forget(let id):
-                cache[id] = nil
+                cache.forget(id)
                 return
             case .forgetAll:
-                cache = [:]
+                cache = CursorCache()
                 return
             }
             emit.yield(.pointer(pointer, channel: link.id))

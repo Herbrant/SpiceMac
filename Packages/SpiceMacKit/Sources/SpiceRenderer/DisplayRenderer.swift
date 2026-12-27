@@ -30,6 +30,9 @@ public final class DisplayRenderer: DisplaySink, @unchecked Sendable {
     private static let log = Logger(subsystem: "SpiceMac", category: "renderer")
     private static let signposter = OSSignposter(subsystem: "SpiceMac", category: "renderer")
 
+    /// Pixels of all the surfaces together: 1 GB of memory.
+    private static let maximumSurfacePixels = 1 << 28
+
     /// Metal textures can be used from any thread; the order of the commands is what matters.
     private struct Surface: @unchecked Sendable {
         let texture: any MTLTexture
@@ -202,6 +205,9 @@ public final class DisplayRenderer: DisplaySink, @unchecked Sendable {
     // MARK: Surfaces
 
     private func createSurface(_ id: UInt32, width: Int, height: Int, primary: Bool) throws {
+        surfaces[id] = nil
+        let used = surfaces.values.reduce(0) { $0 + $1.texture.width * $1.texture.height }
+        guard used + width * height <= Self.maximumSurfacePixels else { throw MalformedData("too many surfaces") }
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: Self.surfaceFormat, width: width, height: height, mipmapped: false)
         descriptor.usage = [.shaderRead, .shaderWrite, .pixelFormatView]

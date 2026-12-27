@@ -230,6 +230,37 @@ struct DisplayRendererTests {
         #expect(reports.count == 1)
     }
 
+    /// A few bytes for each image, but the server cannot fill the memory with them.
+    @Test func imagesToKeepHaveALimit() throws {
+        let side = 4096
+        let bitmap = Bitmap(
+            format: .rgba, topDown: true, width: side, height: side, stride: side * 4, palette: .none,
+            pixels: Data(count: side * side * 4))
+        func keep(_ id: UInt64) throws {
+            let image = Image(id: id, width: side, height: side, cache: true, content: .bitmap(bitmap))
+            try renderer.handle(.copy(ImageCopy(base: Self.base(Self.whole), image: image, source: Self.whole)))
+            renderer.flush()
+        }
+        // The same one again takes the place of the first, and forgotten ones do not count.
+        for _ in 0 ..< 5 { try keep(1) }
+        try renderer.handle(.forgetImages([1]))
+        for id in 1 ... 3 { try keep(UInt64(id)) }
+        #expect(throws: MalformedData.self) { try keep(4) }
+        try renderer.handle(.forgetAllImages)
+        try keep(5)
+    }
+
+    @Test func surfacesHaveALimit() throws {
+        func create(_ id: UInt32) throws {
+            try renderer.handle(.surfaceCreate(id: id, width: 8192, height: 8192, primary: false))
+        }
+        for _ in 0 ..< 6 { try create(1) }
+        for id in 2 ... 3 { try create(UInt32(id)) }
+        #expect(throws: MalformedData.self) { try create(4) }
+        try renderer.handle(.surfaceDestroy(id: 1))
+        try create(4)
+    }
+
     @Test func hostileGeometryDoesNotCrash() async throws {
         let image = Self.image(2, 2, Self.gradient)
         let huge = Int(Int32.max)

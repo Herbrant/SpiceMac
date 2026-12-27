@@ -33,4 +33,21 @@ struct SessionTests {
         info.secureChannels = [.main]
         #expect(throws: SessionError.refused(.needSecured)) { try ChannelLink.usesTLS(.main, info) }
     }
+
+    @Test func pointersToKeepHaveALimit() throws {
+        func shape(_ id: UInt64, _ side: Int) -> CursorShape {
+            CursorShape(id: id, width: side, height: side, hotSpot: Point(x: 0, y: 0), pixels: Data())
+        }
+        var cache = CursorCache()
+        for _ in 0 ..< 100 { try cache.keep(shape(1, 1024)) }
+        for id in 2 ... 32 { try cache.keep(shape(UInt64(id), 1024)) }
+        #expect(throws: MalformedData.self) { try cache.keep(shape(33, 1024)) }
+        cache = CursorCache()
+        for id in 0 ..< 1024 { try cache.keep(shape(UInt64(id), 32)) }
+        #expect(throws: MalformedData.self) { try cache.keep(shape(2000, 32)) }
+        cache.forget(2000)
+        cache.forget(5)
+        try cache.keep(shape(2001, 32))
+        #expect(cache.shapes[5] == nil && cache.shapes[2001] != nil)
+    }
 }

@@ -19,6 +19,15 @@ final class ImageStore {
     private var images: [UInt64: PixelBuffer] = [:]
     private var masks: [UInt64: Coverage] = [:]
     private var palettes: [UInt64: [UInt32]] = [:]
+    /// Of images and masks.
+    private var cachedPixels = 0
+
+    /// Twice what the server was told, because it can count in another way.
+    private static let maximumCachedPixels = 2 * Image.cachePixels
+    /// A server uses 128.
+    private static let maximumPalettes = 1024
+    /// Even an image of one pixel takes some memory.
+    private static let minimumCost = 64
 
     init(staging: StagingMemory) {
         self.staging = staging
@@ -26,14 +35,25 @@ final class ImageStore {
 
     func forget(_ ids: [UInt64]) {
         for id in ids {
-            images[id] = nil
-            masks[id] = nil
+            if let old = images.removeValue(forKey: id) { cachedPixels -= Self.cost(old.width, old.height) }
+            if let old = masks.removeValue(forKey: id) { cachedPixels -= Self.cost(old.width, old.height) }
         }
     }
 
     func forgetAll() {
         images = [:]
         masks = [:]
+        cachedPixels = 0
+    }
+
+    private static func cost(_ width: Int, _ height: Int) -> Int { width * height + minimumCost }
+
+    /// Before the memory is taken: a few bytes can become a huge image.
+    private func makeRoom(for image: Image) throws {
+        guard image.cache else { return }
+        forget([image.id])
+        cachedPixels += Self.cost(image.width, image.height)
+        guard cachedPixels <= Self.maximumCachedPixels else { throw MalformedData("too many images to keep") }
     }
 
     func forgetPalette(_ id: UInt64) { palettes[id] = nil }
@@ -45,6 +65,7 @@ final class ImageStore {
             guard let cached = images[image.id] else { throw Failure.missingCachedImage }
             return cached
         }
+        try makeRoom(for: image)
         let signpost = Self.signposter.beginInterval("decode", "\(image.width)×\(image.height)")
         defer { Self.signposter.endInterval("decode", signpost) }
         let result = try decode(image)
@@ -64,14 +85,14 @@ final class ImageStore {
                 throw MalformedData("bitmap size differs from its image")
             }
             let result = try allocate(bitmap.layout)
-            try BitmapDecoder.decode(bitmap, palette: palette(bitmap.palette), into: result.pixels)
+            try BitmapDecoder.decode(bitmap, palette: try palette(bitmap.palette), into: result.pixels)
             return result
         case .quic(let data):
             let result = try allocate(plain)
             try quic.decode(data, width: image.width, height: image.height, into: result.pixels)
             return result
         case .lz(let data, let reference):
-            let colors = palette(reference)
+            let colors = try palette(reference)
             let result = try allocate(LZDecoder.layout(data, width: image.width, height: image.height))
             try LZDecoder.decode(data, palette: colors, layout: result.layout, into: result.pixels)
             return result
@@ -104,12 +125,15 @@ final class ImageStore {
         }.storage
     }
 
-    private func palette(_ reference: PaletteReference) -> [UInt32]? {
+    private func palette(_ reference: PaletteReference) throws -> [UInt32]? {
         switch reference {
         case .none: return nil
         case .cached(let id): return palettes[id]
         case .inline(let palette, let cache):
-            if cache { palettes[palette.id] = palette.colors }
+            if cache {
+                palettes[palette.id] = palette.colors
+                guard palettes.count <= Self.maximumPalettes else { throw MalformedData("too many palettes to keep") }
+            }
             return palette.colors
         }
     }
