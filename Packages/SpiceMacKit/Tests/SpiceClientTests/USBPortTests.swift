@@ -286,6 +286,54 @@ private func until(_ condition: () -> Bool) async throws {
         }
     }
 
+    /// What waits for a change of the device takes memory too.
+    @Test func tooMuchWaiting() async throws {
+        let device = ManualDevice(blocksChanges: true)
+        let guest = try await Guest(device)
+        try await guest.send(9, id: 1, [0, 1])
+        try await until { device.isWaiting }
+        let header: [UInt8] = [0x02, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0]
+        let write = Guest.message(101, 2, header + [UInt8](repeating: 0, count: 0xFF0000))
+        for _ in 0 ..< 4 { try await guest.port.receive(write) }
+        await #expect(throws: MalformedData.self) { try await guest.port.receive(write) }
+        device.letGo()
+    }
+
+    /// The guest gives up, but the device does not: the memory is free only when it has finished.
+    @Test func cancelledControls() async throws {
+        let device = ManualDevice()
+        let guest = try await Guest(device)
+        func ask(_ id: UInt64) async throws {
+            try await guest.send(100, id: id, [0x80, 6, 0x80, 0, 0, 1, 0, 0, 0xFF, 0xFF])
+            try await guest.send(21, id: id)
+        }
+        for id in 0 ..< 2000 {
+            try await ask(UInt64(id))
+            device.finish(USBTransferResult(error: .cancelled))
+        }
+        #expect(try await guest.answers(2000).count == 2000)
+        await #expect(throws: MalformedData.self) { for id in 0 ..< 2000 { try await ask(UInt64(id)) } }
+        #expect((1000 ... 1024).contains(device.transfers.count))
+    }
+
+    /// The same for the reads that go on by themselves, until a reset ends them all.
+    @Test func stoppedReceivers() async throws {
+        let device = ManualDevice()
+        let guest = try await Guest(device)
+        func startAndStop() async throws {
+            try await guest.send(25, id: 1, [0, 0, 0, 0, 0, 0, 0x10, 0, 0x81, 32])
+            try await guest.send(26, id: 2, [0, 0, 0, 0, 0x81])
+        }
+        for _ in 0 ..< 2 { try await startAndStop() }
+        #expect(try await guest.answers(4).map(\.body.first) == [0, 0, 0, 0])
+        try await guest.send(3)
+        try await until { device.events.last == "reset" }
+        for _ in 0 ..< 2 { try await startAndStop() }
+        _ = try await guest.answers(4)
+        await #expect(throws: MalformedData.self) { try await startAndStop() }
+        #expect(device.transfers.count == 128)
+    }
+
     /// Without an answer of the guest, the device stays with the Mac.
     @Test func noAnswer() async throws {
         let device = SimulatedUSBDevice()

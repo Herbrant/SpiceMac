@@ -62,11 +62,18 @@ actor USBPort {
         var nextID: UInt64 = 0
     }
 
-    /// What to do when a transfer ends. Without an entry here, nothing.
-    private enum Submission {
-        case control(UInt64, USBControlPacket)
-        case transfer(Lane)
-        case receiver(UInt8)
+    /// What the device is doing. It takes memory until the device has finished, whatever the guest wants.
+    private struct Submission {
+        enum Purpose {
+            case control(UInt64, USBControlPacket)
+            case transfer(Lane)
+            case receiver(UInt8)
+            /// Nobody waits for it any more.
+            case stopped
+        }
+
+        var purpose: Purpose
+        let bytes: Int
     }
 
     private struct Attachment {
@@ -83,6 +90,7 @@ actor USBPort {
         var queues: [Lane: Queue] = [:]
         var receivers: [UInt8: Receiver] = [:]
         var submissions: [Int: Submission] = [:]
+        /// Those of the submissions and of the transfers that wait in the queues.
         var pendingBytes = 0
     }
 
@@ -102,6 +110,7 @@ actor USBPort {
     /// Changing the device takes a while, and what comes after must wait.
     private var isChanging = false
     private var waiting: [(UInt64, USBGuestMessage)] = []
+    private var waitingBytes = 0
 
     init(id: UInt8, output: @escaping @Sendable (Data) -> Void, close: @escaping @Sendable () -> Void) {
         self.id = id
@@ -136,7 +145,9 @@ actor USBPort {
         codec.append(data)
         while let (id, message) = try codec.next() {
             if isChanging {
-                guard waiting.count < Self.maximumPendingMessages else { throw MalformedData("too many USB messages") }
+                waitingBytes += message.payloadSize
+                guard waiting.count < Self.maximumPendingMessages, waitingBytes <= Self.maximumPendingBytes
+                else { throw MalformedData("too many USB messages") }
                 waiting.append((id, message))
             } else {
                 try handle(message, id)
@@ -200,6 +211,7 @@ actor USBPort {
         if attachment != nil {
             attachment = nil
             waiting = []
+            waitingBytes = 0
             isChanging = false
             if !isClosed {
                 send(.deviceDisconnect)
@@ -261,7 +273,7 @@ actor USBPort {
             guard let found = attachment.endpoints[endpoint], found.type == .interrupt, found.isInput,
                   found.maximumPacketSize > 0, attachment.receivers[endpoint] == nil
             else { return send(.interruptReceivingStatus(.stalled, endpoint: endpoint), id: id) }
-            startReceiver(endpoint, Receiver(isBulk: false, stream: 0, length: found.maximumPacketSize), Self.interruptReads)
+            try startReceiver(endpoint, Receiver(isBulk: false, stream: 0, length: found.maximumPacketSize), Self.interruptReads)
             send(.interruptReceivingStatus(.success, endpoint: endpoint), id: id)
         case .stopInterruptReceiving(let endpoint):
             stop { $0 == endpoint }
@@ -271,7 +283,7 @@ actor USBPort {
                   found.maximumPacketSize > 0, attachment.receivers[endpoint] == nil, (1 ... 32).contains(transfers),
                   length > 0, length <= 1 << 20, Int(length) % found.maximumPacketSize == 0
             else { return send(.bulkReceivingStatus(.stalled, endpoint: endpoint, stream: stream), id: id) }
-            startReceiver(endpoint, Receiver(isBulk: true, stream: stream, length: Int(length)), Int(transfers))
+            try startReceiver(endpoint, Receiver(isBulk: true, stream: stream, length: Int(length)), Int(transfers))
             send(.bulkReceivingStatus(.success, endpoint: endpoint, stream: stream), id: id)
         case .stopBulkReceiving(let endpoint, let stream):
             stop { $0 == endpoint }
@@ -314,6 +326,7 @@ actor USBPort {
             do {
                 while !waiting.isEmpty, !isChanging {
                     let (id, message) = waiting.removeFirst()
+                    waitingBytes -= message.payloadSize
                     try handle(message, id)
                 }
             } catch {
@@ -327,6 +340,7 @@ actor USBPort {
         stop(notify: true) { _ in true }
         try await device.reset()
         guard attachment?.device === device else { return }
+        forgetStopped()
         attachment!.isPristine = true
         if attachment!.alternates.isEmpty { return }
         attachment!.alternates = [:]
@@ -339,9 +353,11 @@ actor USBPort {
         do {
             let data = try await device.configure(value)
             guard attachment?.device === device else { return }
+            forgetStopped()
             attachment!.configuration = value == 0 || data.isEmpty ? nil : try USBConfiguration(parsing: data)
             attachment!.alternates = [:]
         } catch let error as USBError where error != .notFound {
+            guard attachment?.device === device else { return }
             status = USBTransferStatus(error)
         }
         sendInterfaces()
@@ -358,6 +374,7 @@ actor USBPort {
             attachment!.alternates[interface] = alternate == 0 ? nil : alternate
             sendInterfaces()
         } catch where error != .notFound {
+            guard attachment?.device === device else { return }
             status = USBTransferStatus(error)
         }
         send(.alternateStatus(status, interface: interface, alternate: attachment?.alternates[interface] ?? 0), id: id)
@@ -383,19 +400,28 @@ actor USBPort {
 
     // MARK: Transfers
 
-    private func submit(_ submission: Submission) -> (Int, USBDevice.Completion) {
+    private func submit(_ purpose: Submission.Purpose, _ bytes: Int) -> (Int, USBDevice.Completion) {
         lastSubmission += 1
         let key = lastSubmission
-        attachment!.submissions[key] = submission
+        attachment!.submissions[key] = Submission(purpose: purpose, bytes: bytes)
+        attachment!.pendingBytes += bytes
         return (key, { [weak self] result in self?.perform { $0.completed(key, result) } })
     }
 
-    /// The memory for a transfer, which the guest can ask without sending anything.
-    private func reserve(_ bytes: Int) throws {
-        attachment!.pendingBytes += bytes
-        guard attachment!.pendingBytes <= Self.maximumPendingBytes,
+    /// Checks that there is memory for a transfer, which the guest can ask without sending anything.
+    private func checkRoom(for bytes: Int) throws {
+        guard attachment!.pendingBytes + bytes <= Self.maximumPendingBytes,
               attachment!.submissions.count < Self.maximumPendingMessages
         else { throw MalformedData("too many USB transfers at once") }
+    }
+
+    /// After a reset the device has nothing in progress, even if it does not say how each transfer ended.
+    private func forgetStopped() {
+        for (key, submission) in attachment!.submissions {
+            guard case .stopped = submission.purpose else { continue }
+            attachment!.submissions[key] = nil
+            attachment!.pendingBytes -= submission.bytes
+        }
     }
 
     private func control(_ packet: USBControlPacket, _ data: Data, _ id: UInt64) throws {
@@ -413,25 +439,30 @@ actor USBPort {
             // macOS must know that the stall is over.
             return change { port, device in
                 port.stop { $0 == endpoint }
+                var status = USBTransferStatus.success
                 do throws(USBError) {
                     try await device.clearStall(endpoint: endpoint)
-                    port.send(.control(packet, .success, transferred: 0, Data()), id: id)
                 } catch {
                     if error == .notFound { throw error }
-                    port.send(.control(packet, USBTransferStatus(error), transferred: 0, Data()), id: id)
+                    status = USBTransferStatus(error)
                 }
+                guard port.attachment?.device === device else { return }
+                port.send(.control(packet, status, transferred: 0, Data()), id: id)
             }
         case (0x80 ... 0x82, _): break // It only reads.
         default: attachment!.isPristine = false
         }
-        try reserve(Int(packet.length))
-        let (_, completion) = submit(.control(id, packet))
+        try checkRoom(for: Int(packet.length))
+        let (_, completion) = submit(.control(id, packet), Int(packet.length))
         attachment!.device.control(setup, data: data, completion: completion)
     }
 
     private func add(_ transfer: Transfer) throws {
         attachment!.isPristine = false
-        try reserve(transfer.length)
+        try checkRoom(for: transfer.length)
+        guard attachment!.queues[transfer.lane]?.transfers.count ?? 0 < Self.maximumPendingMessages
+        else { throw MalformedData("too many USB transfers at once") }
+        attachment!.pendingBytes += transfer.length
         attachment!.queues[transfer.lane, default: Queue()].transfers.append(transfer)
         advance(transfer.lane)
     }
@@ -445,7 +476,8 @@ actor USBPort {
         if !queue.isAborting {
             for index in queue.transfers.indices where queue.transfers[index].submission == nil {
                 let transfer = queue.transfers[index]
-                let (key, completion) = submit(.transfer(lane))
+                attachment!.pendingBytes -= transfer.length // The submission counts it from now on.
+                let (key, completion) = submit(.transfer(lane), transfer.length)
                 queue.transfers[index].submission = key
                 attachment!.device.transfer(
                     endpoint: lane.endpoint, stream: lane.stream, data: transfer.data, length: transfer.length,
@@ -456,7 +488,6 @@ actor USBPort {
     }
 
     private func answer(_ transfer: Transfer, _ status: USBTransferStatus, _ result: USBTransferResult = USBTransferResult()) {
-        attachment!.pendingBytes -= transfer.length
         if transfer.isBulk {
             let packet = USBBulkPacket(endpoint: transfer.lane.endpoint, stream: transfer.lane.stream, length: transfer.length)
             send(.bulk(packet, status, transferred: result.transferred, result.data), id: transfer.id)
@@ -467,15 +498,17 @@ actor USBPort {
 
     private func completed(_ key: Int, _ result: USBTransferResult) {
         guard let submission = attachment?.submissions.removeValue(forKey: key) else { return }
+        attachment!.pendingBytes -= submission.bytes
         let status = result.error.map(USBTransferStatus.init) ?? .success
-        switch submission {
+        switch submission.purpose {
+        case .stopped: break
         case .control(let id, let packet):
-            attachment!.pendingBytes -= Int(packet.length)
             send(.control(packet, status, transferred: result.transferred, result.data), id: id)
         case .transfer(let lane):
             guard var queue = attachment!.queues[lane] else { return }
             if queue.leaving.remove(key) == nil, let index = queue.transfers.firstIndex(where: { $0.submission == key }) {
                 if queue.isAborting, result.error == .cancelled, result.transferred == 0 {
+                    attachment!.pendingBytes += queue.transfers[index].length // It waits again.
                     queue.transfers[index].submission = nil
                 } else {
                     answer(queue.transfers.remove(at: index), status, result)
@@ -498,10 +531,9 @@ actor USBPort {
 
     private func cancel(_ id: UInt64) {
         for (key, submission) in attachment!.submissions {
-            guard case .control(id, let packet) = submission else { continue }
+            guard case .control(id, let packet) = submission.purpose else { continue }
             // It ends by itself after a while, without anyone waiting for it.
-            attachment!.submissions[key] = nil
-            attachment!.pendingBytes -= Int(packet.length)
+            attachment!.submissions[key]!.purpose = .stopped
             return send(.control(packet, .cancelled, transferred: 0, Data()), id: id)
         }
         for (lane, var queue) in attachment!.queues {
@@ -511,6 +543,8 @@ actor USBPort {
                 queue.leaving.insert(key)
                 if !queue.isAborting { attachment!.device.abort(endpoint: lane.endpoint, stream: lane.stream) }
                 queue.isAborting = true
+            } else {
+                attachment!.pendingBytes -= transfer.length
             }
             attachment!.queues[lane] = queue
             answer(transfer, .cancelled)
@@ -520,14 +554,15 @@ actor USBPort {
 
     // MARK: Receivers
 
-    private func startReceiver(_ endpoint: UInt8, _ receiver: Receiver, _ count: Int) {
+    private func startReceiver(_ endpoint: UInt8, _ receiver: Receiver, _ count: Int) throws {
+        try checkRoom(for: receiver.length * count)
         attachment!.isPristine = false
         attachment!.receivers[endpoint] = receiver
         for _ in 0 ..< count { receive(endpoint, receiver) }
     }
 
     private func receive(_ endpoint: UInt8, _ receiver: Receiver) {
-        let (_, completion) = submit(.receiver(endpoint))
+        let (_, completion) = submit(.receiver(endpoint), receiver.length)
         attachment!.device.transfer(
             endpoint: endpoint, stream: receiver.stream, data: Data(), length: receiver.length, completion: completion)
     }
@@ -549,17 +584,20 @@ actor USBPort {
     private func stop(notify: Bool = false, _ matches: (UInt8) -> Bool) {
         guard let attachment else { return }
         for (key, submission) in attachment.submissions {
-            switch submission {
-            case .control: continue
+            switch submission.purpose {
+            case .control, .stopped: continue
             case .transfer(let lane): if !matches(lane.endpoint) { continue }
             case .receiver(let endpoint): if !matches(endpoint) { continue }
             }
-            self.attachment!.submissions[key] = nil
+            self.attachment!.submissions[key]!.purpose = .stopped
         }
         for (lane, queue) in attachment.queues where matches(lane.endpoint) {
             self.attachment!.queues[lane] = nil
             attachment.device.abort(endpoint: lane.endpoint, stream: lane.stream)
-            for transfer in queue.transfers { answer(transfer, .cancelled) }
+            for transfer in queue.transfers {
+                if transfer.submission == nil { self.attachment!.pendingBytes -= transfer.length }
+                answer(transfer, .cancelled)
+            }
         }
         for (endpoint, receiver) in attachment.receivers where matches(endpoint) {
             self.attachment!.receivers[endpoint] = nil
