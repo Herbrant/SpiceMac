@@ -33,6 +33,11 @@ struct LibraryView: View {
             } message: {
                 Text("Their passwords are removed from the keychain too.")
             }
+            .confirmationDialog("Connect to \(model.linked?.host ?? "")?", isPresented: isLinked, presenting: model.linked) { info in
+                Button("Connect") { model.open(info) }
+            } message: { _ in
+                Text("A link asks for this connection. Connect only if you trust the server: it can read what you copy on the Mac while its window is active.")
+            }
             .alert("Cannot open the connection", isPresented: $model.error.isPresent, presenting: model.error) { _ in
             } message: { Text($0) }
             .alert("Library", isPresented: $store.error.isPresent, presenting: store.error) { _ in
@@ -41,6 +46,10 @@ struct LibraryView: View {
 
     private var isRemoving: Binding<Bool> {
         Binding { !removed.isEmpty } set: { if !$0 { removed = [] } }
+    }
+
+    private var isLinked: Binding<Bool> {
+        Binding { model.linked != nil } set: { if !$0 { model.linked = nil } }
     }
 
     private var list: some View {

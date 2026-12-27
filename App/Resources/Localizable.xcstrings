@@ -61,6 +61,16 @@
         }
       }
     },
+    "A link asks for this connection. Connect only if you trust the server: it can read what you copy on the Mac while its window is active.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un link chiede questa connessione. Connettiti solo se ti fidi del server: può leggere ciò che copi sul Mac mentre la sua finestra è attiva."
+          }
+        }
+      }
+    },
     "Actual Size": {
       "localizations": {
         "it": {
@@ -217,6 +227,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Connetti tramite SSH"
+          }
+        }
+      }
+    },
+    "Connect to %@?": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connettersi a %@?"
           }
         }
       }

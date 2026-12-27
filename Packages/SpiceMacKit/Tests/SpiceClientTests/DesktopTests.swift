@@ -217,6 +217,17 @@ struct DesktopTests {
         sharing.offer()
         #expect(try await TestServer.shell("xclip -selection clipboard -o") == "dal guest")
 
+        // While the user is elsewhere the guest gets nothing, and it can ask again later.
+        var isActive = false
+        sharing.canAnswer = { isActive }
+        pasteboard.clearContents()
+        pasteboard.setString("password", forType: .string)
+        sharing.offer()
+        #expect(try await !pasteInTheGuest("UTF8_STRING").contains(Data("password".utf8).base64EncodedString()))
+        isActive = true
+        sharing.offer()
+        #expect(try await pasteInTheGuest("UTF8_STRING") == Data("password".utf8).base64EncodedString())
+
         // Images: macOS offers TIFF, the guest wants PNG.
         let bitmap = try #require(NSBitmapImageRep(
             bitmapDataPlanes: nil, pixelsWide: 40, pixelsHigh: 30, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,

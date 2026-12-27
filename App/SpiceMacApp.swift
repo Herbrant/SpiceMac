@@ -22,9 +22,9 @@ struct SpiceMacApp: App {
             model.sessionsToOpen = []
             for id in ids { openWindow(id: "session", value: ScreenID(session: id, number: 0)) }
         }
-        // That window shows it, and can be closed.
-        .onChange(of: model.error != nil) { _, hasError in
-            if hasError { openWindow(id: "library") }
+        // That window shows them, and can be closed.
+        .onChange(of: model.error != nil || model.linked != nil) { _, hasMessage in
+            if hasMessage { openWindow(id: "library") }
         }
 
         WindowGroup("Virtual Machine", id: "session", for: ScreenID.self) { $id in

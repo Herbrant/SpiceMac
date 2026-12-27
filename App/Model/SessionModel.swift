@@ -119,6 +119,7 @@ final class SessionModel: Identifiable {
         agent = session.agent
         clipboard = ClipboardSharing(agent: session.agent)
         clipboard?.isEnabled = UserDefaults.standard.sharesClipboard
+        clipboard?.canAnswer = { [weak self] in self?.keyView != nil }
         task = Task { [weak self] in
             await previous?.value
             await self?.run(session, attempt)

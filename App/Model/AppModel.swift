@@ -12,6 +12,8 @@ final class AppModel {
     /// The connection open in the editor.
     var edited: SavedConnection?
     var error: String?
+    /// The connection of a link, until the user confirms it: any web page can open one.
+    var linked: ConnectionInfo?
 
     func session(_ id: SessionModel.ID?) -> SessionModel? {
         id.flatMap { sessions[$0] }
@@ -33,7 +35,12 @@ final class AppModel {
     /// Opens a `.vv` file or a `spice://` link.
     func open(_ url: URL) {
         do {
-            guard url.isFileURL else { return open(try ConnectionInfo(url: url)) }
+            guard url.isFileURL else {
+                let info = try ConnectionInfo(url: url)
+                // Never in place of another one, that the user could be confirming right now.
+                if linked == nil { linked = info }
+                return
+            }
             let info = try ConnectionInfo(virtViewerFile: String(contentsOf: url, encoding: .utf8))
             // The file holds a password that works once: its author asks not to leave it around.
             if info.deleteFile { try? FileManager.default.removeItem(at: url) }

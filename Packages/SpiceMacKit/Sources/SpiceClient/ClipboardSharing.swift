@@ -5,10 +5,11 @@ import UniformTypeIdentifiers
 
 /// Keeps the clipboards of the Mac and of a guest equal.
 ///
-/// The guest hears at once that something was copied on the Mac, but gets the contents only when
-/// something is pasted there: macOS warns the user about apps that read the clipboard, and it can
-/// hold secrets. What is copied in the guest comes at once, so that it can be pasted even after the
-/// session has ended.
+/// The guest hears at once that something was copied on the Mac, but gets the contents only when it
+/// asks for them: macOS warns the user about apps that read the clipboard, and it can hold secrets.
+/// A good guest asks when something is pasted there, but nothing forces it to wait: `canAnswer` tells
+/// when the user can be pasting. What is copied in the guest comes at once, so that it can be pasted
+/// even after the session has ended.
 @MainActor
 public final class ClipboardSharing {
     public var isEnabled = true {
@@ -17,6 +18,9 @@ public final class ClipboardSharing {
             if isEnabled { offer() } else { withdraw() }
         }
     }
+
+    /// Whether the user is in front of the guest. Otherwise it does not get what it asks for.
+    public var canAnswer: @MainActor () -> Bool = { true }
 
     private let agent: GuestAgent
     private let pasteboard: NSPasteboard
@@ -76,6 +80,11 @@ public final class ClipboardSharing {
     private func answer(_ format: ClipboardFormat) {
         // Never something copied after the offer: the guest would get what nobody has pasted there.
         guard isEnabled, hasOffer, pasteboard.changeCount == known else { return agent.sendClipboard(format, nil) }
+        guard canAnswer() else {
+            // The guest can believe that there is nothing: the next offer tells it again.
+            known = nil
+            return agent.sendClipboard(format, nil)
+        }
         switch format {
         case .text: agent.sendClipboard(.text, pasteboard.string(forType: .string).map { Data($0.utf8) })
         case .png:

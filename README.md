@@ -13,7 +13,7 @@ bundled: no GTK, GLib or GStreamer.
 ## What works
 
 - Connections over TCP and TLS, with a private certificate authority and subject.
-- `.vv` files from Proxmox VE (through its proxy) and `spice://` links.
+- `.vv` files from Proxmox VE (through its proxy) and `spice://` links, which ask for a confirmation.
 - Display, keyboard, mouse (absolute and captured) and guest pointer.
 - All the image formats of SPICE (QUIC, LZ, GLZ, LZ4, JPEG) and MJPEG, H.264 and HEVC video, decoded
   by the hardware when it can.
@@ -40,8 +40,10 @@ Clipboard, resolution and monitors need the SPICE agent in the guest: `spice-vda
 - To use several monitors, give the virtual machine more than one: `heads='2'` in the video device
   of libvirt, "SPICE dual monitor" in the display settings of Proxmox VE. Then choose them in the
   menu Virtual Machine > Displays.
-- The guest knows that you copied something on the Mac, but gets it only when it pastes. What is
-  copied in the guest comes to the Mac at once. Settings can turn this off.
+- The guest knows that you copied something on the Mac, and gets it when it asks for it, normally to
+  paste it. It can do so only while its window is active, but then nothing forces it to wait for you
+  to paste: with a guest that you do not trust, turn the clipboard off in the settings. What is copied
+  in the guest comes to the Mac at once.
 
 ## USB devices
 

@@ -67,7 +67,7 @@ C code of spice-common. The flaws of that code are left out of the cases: see `d
 - `SpiceClient`: `ChannelLink` (handshake, acknowledgments), `SpiceSession` (one task per channel),
   `InputSender` (thread-safe, merges motions when the server is behind), `GuestAgent` (messages of
   spice-vdagent), `ClipboardSharing` (the policy: the guest hears of a copy on the Mac at once, but
-  gets it only when it pastes).
+  gets it only when it asks while its window is active).
 - `SpiceUSB`: `USBDevice` is a device taken from macOS. `HostUSBDevice` does it with IOUSBHost and
   needs root, so it runs in the `USBHelper` tool; `RemoteUSBDevice` is the same device seen from the
   application, through XPC. No dependency on the other modules: the helper must stay small.
