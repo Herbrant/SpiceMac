@@ -61,7 +61,23 @@ struct VideoTests {
         let options = [kCGImageDestinationLossyCompressionQuality: 0.95] as CFDictionary
         CGImageDestinationAddImage(writer, try Self.picture(), options)
         CGImageDestinationFinalize(writer)
-        try await check([data as Data], .motionJPEG, topDown: topDown)
+        // The server sends the Huffman tables with the first frame only.
+        let frames = [data as Data, Self.withoutHuffmanTables(data as Data)]
+        #expect(frames[1].count < frames[0].count)
+        for frame in frames { try await check([frame], .motionJPEG, topDown: topDown) }
+    }
+
+    static func withoutHuffmanTables(_ image: Data) -> Data {
+        let bytes = [UInt8](image)
+        var result = Data(bytes.prefix(2))
+        var position = 2
+        while position + 4 <= bytes.count {
+            let end = position + 2 + Int(bytes[position + 2]) << 8 + Int(bytes[position + 3])
+            if bytes[position + 1] == 0xDA { return result + bytes[position...] }
+            if bytes[position + 1] != 0xC4 { result += bytes[position ..< end] }
+            position = end
+        }
+        return result
     }
 
     /// A picture in YUV, with the values from 16 to 235 of a video, converted here and not by macOS.
