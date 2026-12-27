@@ -1,0 +1,123 @@
+name: Release
+
+# A tag vX.Y.Z builds the application, publishes it on GitHub with the notes of CHANGELOG.md, and
+# updates the cask in Herbrant/homebrew-tap. A tag with a suffix (v1.2.0-rc.1) is a pre-release and
+# leaves Homebrew alone. Started by hand, it only builds: the DMG is an artifact of the run.
+# The tests are not here: they run on the Mac before each push.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # The macos-26 image stops at Xcode 26, whose compiler rejects ByteStream.
+    runs-on: xcode-27
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+      sha256: ${{ steps.package.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the build number is the count of the commits
+      # What would stop the release later stops it here, before the build.
+      - name: Check the version
+        id: version
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          TAG: ${{ github.ref_name }}
+          HAS_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN != '' }}
+        run: |
+          version=0.0.0
+          prerelease=false
+          if [ "$REF_TYPE" = tag ]; then
+            if ! [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+              echo "::error::$TAG is not a version: use vX.Y.Z or vX.Y.Z-suffix"
+              exit 1
+            fi
+            version=${TAG#v}
+            case $version in *-*) prerelease=true ;; esac
+            scripts/release-notes.sh "$version"
+            if [ "$prerelease" = false ] && [ "$HAS_TOKEN" = false ]; then
+              echo "::error::the secret HOMEBREW_TAP_TOKEN is not set"
+              exit 1
+            fi
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+      - name: Prepare Xcode
+        run: |
+          xcodebuild -version
+          xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
+      - name: Package
+        id: package
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          scripts/package.sh "$VERSION"
+          cd build/dist
+          shasum -a 256 -- *.dmg | tee SHA256SUMS
+          echo "sha256=$(cut -d ' ' -f 1 SHA256SUMS)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: SpiceMac
+          path: build/dist
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: SpiceMac
+          path: dist
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.build.outputs.version }}
+          PRERELEASE: ${{ needs.build.outputs.prerelease }}
+        run: |
+          (cd dist && sha256sum -c SHA256SUMS)
+          scripts/release-notes.sh "$VERSION" > notes.md
+          gh release create "$TAG" dist/* --verify-tag --title "SpiceMac $VERSION" \
+            --notes-file notes.md --prerelease="$PRERELEASE"
+
+  homebrew:
+    needs: [build, release]
+    if: needs.build.outputs.prerelease == 'false'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Update the cask
+        env:
+          TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          VERSION: ${{ needs.build.outputs.version }}
+          SHA256: ${{ needs.build.outputs.sha256 }}
+        run: |
+          git clone --depth 1 "https://x-access-token:$TOKEN@github.com/Herbrant/homebrew-tap.git" tap
+          sed -e "s/@VERSION@/$VERSION/" -e "s/@SHA256@/$SHA256/" packaging/spicemac.rb.in \
+            > tap/Casks/spicemac.rb
+          cd tap
+          git add Casks/spicemac.rb
+          if git diff --cached --quiet; then
+            echo "The cask is already up to date."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "spicemac $VERSION"
+          git push origin HEAD:main

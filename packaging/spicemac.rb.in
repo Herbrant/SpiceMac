@@ -1,0 +1,41 @@
+# Made from packaging/spicemac.rb.in of Herbrant/SpiceMac by its release workflow: change it there.
+cask "spicemac" do
+  version "@VERSION@"
+  sha256 "@SHA256@"
+
+  url "https://github.com/Herbrant/SpiceMac/releases/download/v#{version}/SpiceMac-#{version}-arm64.dmg"
+  name "SpiceMac"
+  desc "SPICE client for virtual machines of Proxmox VE, libvirt and QEMU"
+  homepage "https://github.com/Herbrant/SpiceMac"
+
+  livecheck do
+    url :url
+    strategy :github_latest
+  end
+
+  depends_on arch: :arm64
+  depends_on macos: :tahoe
+
+  app "SpiceMac.app"
+
+  # The app is signed ad hoc, not notarized: without this Gatekeeper refuses to open it.
+  postflight_steps do
+    if_path_exists "{{appdir}}/SpiceMac.app" do
+      run "/usr/bin/xattr",
+          args: ["-dr", "com.apple.quarantine", "{{appdir}}/SpiceMac.app"]
+    end
+  end
+
+  uninstall quit: "io.github.herbrant.SpiceMac"
+
+  zap trash: [
+    "~/Library/Application Support/SpiceMac",
+    "~/Library/Preferences/io.github.herbrant.SpiceMac.plist",
+    "~/Library/Saved Application State/io.github.herbrant.SpiceMac.savedState",
+  ]
+
+  caveats <<~EOS
+    SpiceMac is not notarized by Apple, so this cask removes the quarantine attribute
+    from #{appdir}/SpiceMac.app after installing it.
+  EOS
+end
