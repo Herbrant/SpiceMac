@@ -99,7 +99,9 @@ final class SessionModel: Identifiable {
 
     private func handle(_ event: SessionEvent) {
         switch event {
-        case .connected: state = .connected
+        case .connected:
+            state = .connected
+            display?.takeFocus()
         case .name(let name): if info.title == nil { title = name }
         case .mouseMode(let mode):
             mouseMode = mode

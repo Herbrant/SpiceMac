@@ -212,6 +212,13 @@ final class DisplayView: NSView {
 
     // MARK: Focus
 
+    /// The keyboard goes back to the guest after the password field or a button had it.
+    func takeFocus() {
+        window?.makeFirstResponder(self)
+        window?.invalidateCursorRects(for: self)
+        if window?.isKeyWindow == true { focusGained() }
+    }
+
     @objc private func focusGained() {
         sendLocks(NSEvent.modifierFlags)
     }
