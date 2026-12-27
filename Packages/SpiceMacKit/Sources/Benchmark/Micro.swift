@@ -6,11 +6,15 @@ import SpiceRenderer
 enum Micro {
     static func measure() throws -> [String: Double] {
         // The first renderer of a process also pays for loading Metal.
+        let start = Clock.wall
         let first = try time { _ = try DisplayRenderer { _ in } }
+        let passed = Clock.wall - start
         var values = [
             "renderer_first_ms": first * 1000,
             "renderer_next_ms": try best(of: 20) { _ = try DisplayRenderer { _ in } } * 1000,
         ]
+        // Another process compiles the shaders: only the time that passes shows it.
+        values["renderer_first_wall_ms"] = passed * 1000
         // Messages of a session in pieces as large as those of a socket.
         for (name, size, count) in [("small", 200, 20000), ("large", 4 << 20, 8)] {
             var encoder = MessageFramer(miniHeader: true)
