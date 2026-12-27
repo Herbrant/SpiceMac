@@ -117,6 +117,12 @@ final class SessionModel: Identifiable {
         state = .disconnected
     }
 
+    /// Returns when the connection and its SSH tunnel are closed.
+    func finish() async {
+        disconnect()
+        await task?.value
+    }
+
     func close() {
         disconnect()
         openScreens = []

@@ -11,6 +11,26 @@
         }
       }
     },
+    "%@ cannot reach %@: %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ non riesce a raggiungere %2$@: %3$@"
+          }
+        }
+      }
+    },
+    "%@ refused your SSH keys. MetalSpice cannot ask for a password: check that “ssh %@” works in Terminal without one.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ ha rifiutato le tue chiavi SSH. MetalSpice non può chiedere una password: verifica che “ssh %2$@” funzioni nel Terminale senza password."
+          }
+        }
+      }
+    },
     "%@, Display %lld": {
       "localizations": {
         "it": {
@@ -127,6 +147,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Connetti"
+          }
+        }
+      }
+    },
+    "Connect through SSH": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connetti tramite SSH"
           }
         }
       }
@@ -511,6 +541,16 @@
         }
       }
     },
+    "SSH server": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server SSH"
+          }
+        }
+      }
+    },
     "The access ticket has expired. Download the connection file again.": {
       "localizations": {
         "it": {
@@ -547,6 +587,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Impossibile usare il certificato"
+          }
+        }
+      }
+    },
+    "The identity of %@ is not known, or has changed. Connect once with “ssh %@” in Terminal to check it.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’identità di %1$@ non è nota, o è cambiata. Connettiti una volta con “ssh %2$@” nel Terminale per verificarla."
           }
         }
       }
@@ -711,6 +761,16 @@
         }
       }
     },
+    "The SSH connection to %@ failed: %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La connessione SSH a %1$@ non è riuscita: %2$@"
+          }
+        }
+      }
+    },
     "The value of “%@” is not valid.": {
       "localizations": {
         "it": {
@@ -797,6 +857,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Usa TLS"
+          }
+        }
+      }
+    },
+    "Uses your SSH keys. The address above is the one that the SSH server sees, usually 127.0.0.1.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa le tue chiavi SSH. L’indirizzo qui sopra è quello visto dal server SSH, di solito 127.0.0.1."
           }
         }
       }

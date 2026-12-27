@@ -31,6 +31,13 @@ public struct ConnectionInfo: Sendable, Equatable {
     public var tlsPort: UInt16?
     public var password: String?
     public var proxy: Proxy?
+    /// Goes through this SSH server, `user@host` or a name in the user's configuration. The address
+    /// is then the one that the SSH server sees.
+    public var sshServer: String?
+    /// More arguments for `ssh`, which win over the others. For the tests.
+    package var sshOptions: [String] = []
+    /// Local sockets that lead to the ports of the server, once the tunnel is open.
+    package var tunnel: [UInt16: String] = [:]
     /// PEM certificates that replace the system roots.
     public var certificateAuthority: String?
     /// Expected certificate subject, checked instead of the host name.

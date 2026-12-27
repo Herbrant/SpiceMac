@@ -50,15 +50,17 @@ public final class ByteStream: Sendable {
         let parameters = NWParameters(tls: tls, tcp: tcp)
         parameters.serviceClass = .responsiveData
         var tunnel: ConnectFramer.Tunnel?
-        if let proxy = info.proxy {
+        let socket = info.tunnel[port]
+        if socket == nil, let proxy = info.proxy {
             let request = ConnectFramer.Tunnel(host: info.host, port: port, proxy: proxy)
             // The list goes from the application down, so this is below TLS.
             parameters.defaultProtocolStack.applicationProtocols.append(ConnectFramer.options(for: request))
             tunnel = request
         }
-        let connection = NWConnection(
+        let endpoint = socket.map(NWEndpoint.unix) ?? .hostPort(
             host: NWEndpoint.Host(info.proxy?.host ?? info.host),
-            port: NWEndpoint.Port(rawValue: info.proxy?.port ?? port)!, using: parameters)
+            port: NWEndpoint.Port(rawValue: info.proxy?.port ?? port)!)
+        let connection = NWConnection(to: endpoint, using: parameters)
 
         do {
             try await start(connection, queue: queue, timeout: timeout)

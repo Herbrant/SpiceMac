@@ -108,3 +108,27 @@ struct ByteStreamTests {
         }
     }
 }
+
+struct SSHTunnelTests {
+    @Test func arguments() {
+        let arguments = SSHTunnel.arguments(
+            server: "-oProxyCommand=evil", host: "::1", sockets: [5900: "/t/a", 5901: "/t/b"])
+        #expect(arguments.suffix(6) == ["-L", "/t/a:[::1]:5900", "-L", "/t/b:[::1]:5901", "--", "-oProxyCommand=evil"])
+    }
+
+    @Test(arguments: [
+        ("Host key verification failed.\r\n", SSHError.unknownHost),
+        ("me@vm: Permission denied (publickey,password).\r\n", .accessDenied),
+        ("Warning\nssh: Could not resolve hostname x: nodename nor servname provided\n",
+         .failed("ssh: Could not resolve hostname x: nodename nor servname provided")),
+        ("", .failed("ssh")),
+    ])
+    func errors(messages: String, expected: SSHError) {
+        #expect(SSHTunnel.error(from: messages) == expected)
+    }
+
+    @Test func refusal() {
+        #expect(SSHTunnel.refusal(in: "channel 2: open failed: connect failed: Connection refused\r\n") == "connect failed: Connection refused")
+        #expect(SSHTunnel.refusal(in: "Warning: something else\n") == nil)
+    }
+}

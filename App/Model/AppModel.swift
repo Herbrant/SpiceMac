@@ -51,6 +51,21 @@ final class AppModel {
     func preferencesChanged() {
         for session in sessions.values { session.preferencesChanged() }
     }
+
+    /// Closes all the connections, or gives up after a moment.
+    func finish() async {
+        let sessions = Array(sessions.values)
+        let (done, finished) = AsyncStream<Void>.makeStream()
+        Task {
+            for session in sessions { await session.finish() }
+            finished.finish()
+        }
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            finished.finish()
+        }
+        for await _ in done {}
+    }
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -58,5 +73,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls { model.open(url) }
+    }
+
+    /// An SSH tunnel is another process: without this it would outlive the application.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if model.sessions.isEmpty { return .terminateNow }
+        Task {
+            await model.finish()
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
     }
 }

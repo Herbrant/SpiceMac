@@ -86,6 +86,18 @@ public final class SpiceSession: Sendable {
             agent.detach()
             emit.finish()
         }
+        guard let tunnel = try await SSHTunnel.open(for: info) else { return try await run(info) }
+        defer { tunnel.close() }
+        do {
+            try await run(tunnel.info)
+        } catch TransportError.closed {
+            // `ssh` says why a moment after it has closed the connection.
+            try await Task.sleep(for: .milliseconds(100))
+            throw tunnel.refusal.map(TransportError.unreachable) ?? .closed
+        }
+    }
+
+    private func run(_ info: ConnectionInfo) async throws {
         let main = try await ChannelLink.open(
             .main, id: 0, connectionID: 0,
             capabilities: [MainCapability.nameAndUUID.rawValue, MainCapability.agentConnectedTokens.rawValue],
@@ -98,7 +110,7 @@ public final class SpiceSession: Sendable {
             group.addTask {
                 var iterator = lists.makeAsyncIterator()
                 guard let list = await iterator.next() else { return }
-                try await self.runChannels(list)
+                try await self.runChannels(list, info)
             }
             // The first channel that ends takes the session with it.
             defer { group.cancelAll() }
@@ -167,7 +179,7 @@ public final class SpiceSession: Sendable {
 
     // MARK: Other channels
 
-    private func runChannels(_ list: ChannelList) async throws {
+    private func runChannels(_ list: ChannelList, _ info: ConnectionInfo) async throws {
         var displays: [UInt8: any DisplaySink] = [:]
         for id in (list.channels[.display] ?? []).sorted().prefix(Self.maximumDisplays) {
             displays[id] = try makeDisplay(id)
@@ -178,7 +190,7 @@ public final class SpiceSession: Sendable {
                 group.addTask {
                     try await ChannelLink.open(
                         type, id: id, connectionID: list.connectionID, capabilities: capabilities.map(\.rawValue),
-                        info: self.info)
+                        info: info)
                 }
             }
             for id in displays.keys {

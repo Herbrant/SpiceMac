@@ -15,10 +15,23 @@ struct ConnectionEditor: View {
         Form {
             Section {
                 TextField("Name", text: $connection.name, prompt: Text("Optional"))
-                TextField("Address", text: $connection.host, prompt: Text(verbatim: "vm.example.org"))
+                TextField("Address", text: $connection.host, prompt: Text(verbatim: connection.sshServer == nil ? "vm.example.org" : "127.0.0.1"))
                     .onChange(of: connection.host) { fillFromURL() }
                 TextField("Port", value: $connection.port, format: .number.grouping(.never))
                 SecureField("Password", text: $password, prompt: Text("Asked when needed"))
+            }
+            Section {
+                Toggle("Connect through SSH", isOn: Binding { connection.sshServer != nil }
+                    set: { connection.sshServer = $0 ? "" : nil })
+                if connection.sshServer != nil {
+                    TextField("SSH server", text: Binding { connection.sshServer ?? "" }
+                        set: { connection.sshServer = $0 }, prompt: Text(verbatim: "user@example.org"))
+                }
+            } footer: {
+                if connection.sshServer != nil {
+                    Text("Uses your SSH keys. The address above is the one that the SSH server sees, usually 127.0.0.1.")
+                        .foregroundStyle(.secondary)
+                }
             }
             Section {
                 Toggle("Use TLS", isOn: $connection.usesTLS)
@@ -44,11 +57,12 @@ struct ConnectionEditor: View {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save") {
-                    connection.host = connection.host.trimmingCharacters(in: .whitespaces)
+                    connection.host = host
+                    connection.sshServer = sshServer
                     model.store.save(connection, password: password)
                     dismiss()
                 }
-                .disabled(connection.host.trimmingCharacters(in: .whitespaces).isEmpty || connection.port == 0)
+                .disabled(host.isEmpty || sshServer?.isEmpty == true || connection.port == 0)
             }
         }
         .onAppear { password = Keychain.password(for: connection.id) ?? "" }
@@ -57,6 +71,14 @@ struct ConnectionEditor: View {
         }
         .alert("The certificate cannot be used", isPresented: $error.isPresent, presenting: error) { _ in
         } message: { Text($0) }
+    }
+
+    private var sshServer: String? { connection.sshServer?.trimmingCharacters(in: .whitespaces) }
+
+    /// With SSH the virtual machine is usually on the server itself.
+    private var host: String {
+        let host = connection.host.trimmingCharacters(in: .whitespaces)
+        return host.isEmpty && connection.sshServer != nil ? "127.0.0.1" : host
     }
 
     /// Lets the user paste a whole `spice://` link as the address.

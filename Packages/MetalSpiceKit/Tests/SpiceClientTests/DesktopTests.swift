@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import SpiceProtocol
 import SpiceRenderer
+import SpiceTransport
 import Synchronization
 import Testing
 @testable import SpiceClient
@@ -216,5 +217,51 @@ struct DesktopTests {
             position = try await TestServer.shell("sleep 0.2; xdotool getmouselocation")
         }
         #expect(position.contains("x:1200 y:300"), "\(position)")
+    }
+
+    // MARK: SSH
+
+    static func throughSSH(_ file: String, key: String = "key", hosts: String = "known_hosts") throws -> ConnectionInfo {
+        var info = try TestServer.info(file)
+        let directory = TestServer.directory.appending(path: "ssh").path
+        info.sshServer = "root@127.0.0.1"
+        info.sshOptions = [
+            "-F", "none", "-p", "5942", "-i", "\(directory)/\(key)", "-o", "IdentitiesOnly=yes", "-o", "IdentityAgent=none",
+            "-o", "UserKnownHostsFile=\(directory)/\(hosts)", "-o", "GlobalKnownHostsFile=none",
+        ]
+        return info
+    }
+
+    /// The port with TLS can be reached only through SSH.
+    @Test(arguments: ["desktop", "desktop-tls"])
+    func tunnel(file: String) async throws {
+        let client = try await Client(Self.throughSSH(file))
+        try await client.show([CGSize(width: 1024, height: 768)])
+    }
+
+    @Test func tunnelErrors() async throws {
+        func error(_ change: (inout ConnectionInfo) -> Void = { _ in }, key: String = "key", hosts: String = "known_hosts") async throws -> TransportError? {
+            var info = try Self.throughSSH("desktop", key: key, hosts: hosts)
+            change(&info)
+            let session = SpiceSession(info: info, display: ServerTests.Recorder())
+            return await #expect(throws: TransportError.self) { try await session.run() }
+        }
+        #expect(try await error(key: "missing") == .ssh(.accessDenied))
+        #expect(try await error(hosts: "missing") == .ssh(.unknownHost))
+        #expect(try await error { $0.port = 1 } == .unreachable("connect failed: Connection refused"))
+    }
+
+    @Test func tunnelClosesWithTheSession() async throws {
+        func count() throws -> Int {
+            try FileManager.default.contentsOfDirectory(atPath: NSTemporaryDirectory()).count { $0.hasPrefix("ms-") }
+        }
+        let before = try count()
+        let session = SpiceSession(info: try Self.throughSSH("desktop"), display: ServerTests.Recorder())
+        let run = Task { try await session.run() }
+        for await event in session.events { if case .connected = event { break } }
+        #expect(try count() == before + 1)
+        run.cancel()
+        _ = await run.result
+        #expect(try count() == before)
     }
 }

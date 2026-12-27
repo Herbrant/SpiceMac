@@ -22,7 +22,9 @@ enum ErrorText {
     private static func transport(_ error: TransportError, info: ConnectionInfo) -> String {
         switch error {
         case .unreachable(let reason):
-            if let proxy = info.proxy {
+            if let server = info.sshServer {
+                String(localized: "\(server) cannot reach \(info.host): \(reason)")
+            } else if let proxy = info.proxy {
                 String(localized: "The proxy \(proxy.host) cannot be reached: \(reason)")
             } else {
                 String(localized: "\(info.host) cannot be reached: \(reason)")
@@ -39,6 +41,17 @@ enum ErrorText {
         case .tlsFailed(let reason): String(localized: "The secure connection failed: \(reason)")
         case .invalidCertificateAuthority: String(localized: "The CA certificate is not valid.")
         case .closed: String(localized: "The server closed the connection.")
+        case .ssh(let error): ssh(error, server: info.sshServer ?? "")
+        }
+    }
+
+    private static func ssh(_ error: SSHError, server: String) -> String {
+        switch error {
+        case .accessDenied:
+            String(localized: "\(server) refused your SSH keys. MetalSpice cannot ask for a password: check that “ssh \(server)” works in Terminal without one.")
+        case .unknownHost:
+            String(localized: "The identity of \(server) is not known, or has changed. Connect once with “ssh \(server)” in Terminal to check it.")
+        case .failed(let reason): String(localized: "The SSH connection to \(server) failed: \(reason)")
         }
     }
 
