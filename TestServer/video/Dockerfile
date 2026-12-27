@@ -29,4 +29,4 @@ RUN apt-get update \
         libsasl2-2 libjpeg62-turbo liblz4-1 libpixman-1-0 \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /video /
-ENTRYPOINT ["/video"]
+ENTRYPOINT ["sh", "-c", "trap exit TERM; while :; do /video \"$0\" & wait; done"]

@@ -28,8 +28,15 @@ video)
     docker run -d --rm --name "$VIDEO" -e G_MESSAGES_DEBUG=Spice -p 127.0.0.1:5932:5912 \
         "$VIDEO" "${2:-gstreamer:h264;spice:mjpeg}" >/dev/null
     printf '[virt-viewer]\ntype=spice\ntitle=video\nhost=127.0.0.1\nport=5932\n' > out/video.vv
-    ls out/video.vv
-    exit 0 ;;
+    for _ in $(seq 50); do
+        if docker logs "$VIDEO" 2>&1 | grep -q listening; then
+            ls out/video.vv
+            exit 0
+        fi
+        sleep 0.2
+    done
+    echo 'The video server did not start.' >&2
+    exit 1 ;;
 esac
 
 docker rm -f "$NAME" >/dev/null 2>&1 || true

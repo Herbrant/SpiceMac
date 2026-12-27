@@ -6,6 +6,7 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "test-display-base.h"
 
@@ -13,14 +14,20 @@ enum { WIDTH = 1280, HEIGHT = 720, FRAMES_PER_SECOND = 30 };
 
 static const uint32_t colors[] = {0xC02020, 0x20B040, 0x2040D0, 0xE0E0E0};
 
+/* SPICE 0.15.2 crashes when a client connects in the middle of a video, even the one of the client
+ * before. So the video starts with the client, and the program ends with it: the container starts
+ * it again. */
 static int connected;
 static void client_connected(Test *test) { connected = 1; }
-static void client_disconnected(Test *test) { connected = 0; }
+static void channel_event(int event, SpiceChannelEventInfo *info)
+{
+    /* The callback of the display device for this is not called until the next client. */
+    if (event == SPICE_CHANNEL_EVENT_DISCONNECTED && info->type == SPICE_CHANNEL_MAIN) _exit(0);
+}
 
 static void draw_frame(Test *test, Command *command)
 {
     static int count;
-    /* SPICE 0.15.2 crashes when a client connects in the middle of a video. */
     if (!connected) {
         command->command = PATH_PROGRESS; /* Draws nothing. */
         return;
@@ -47,6 +54,7 @@ int main(int argc, char **argv)
 {
     if (argc != 2) return 2;
     SpiceCoreInterface *core = basic_event_loop_init();
+    core->channel_event = channel_event;
     Test *test = test_new(core);
     spice_server_set_streaming_video(test->server, SPICE_STREAM_VIDEO_ALL);
     if (spice_server_set_video_codecs(test->server, argv[1])) return 2;
@@ -65,7 +73,6 @@ int main(int argc, char **argv)
     }
     test_set_command_list(test, commands, COUNT);
     test->on_client_connected = client_connected;
-    test->on_client_disconnected = client_disconnected;
     test->wakeup_ms = 1000 / FRAMES_PER_SECOND;
     basic_event_loop_mainloop();
     return 0;
