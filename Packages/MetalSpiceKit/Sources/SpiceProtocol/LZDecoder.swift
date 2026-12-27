@@ -1,6 +1,6 @@
 // Swift port of the LZ decoder of spice-common (common/lz.c, common/lz_decompress_tmpl.c).
 // Copyright (C) 2009 Red Hat, Inc. and/or its affiliates, LGPL-2.1-or-later. The compression is
-// derived from FastLZ, Copyright (C) 2005-2007 Ariya Hidayat, MIT. See THIRD_PARTY_NOTICES.md.
+// derived from FastLZ, Copyright (C) 2005 Ariya Hidayat, MIT. See THIRD_PARTY_NOTICES.md.
 
 import Foundation
 
