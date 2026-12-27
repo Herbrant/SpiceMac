@@ -37,11 +37,21 @@ public final class SpiceSession: Sendable {
     private let info: ConnectionInfo
     private let display: any DisplaySink
     private let compression: ImageCompression?
+    /// Sees every message of the display channel, and nil at the end of each batch.
+    private let record: (@Sendable (Message?) -> Void)?
     private let clock = MultimediaClock()
     private let emit: AsyncStream<SessionEvent>.Continuation
 
-    /// `compression` is what to ask for the images; nil leaves the choice to the server.
-    public init(info: ConnectionInfo, display: any DisplaySink, compression: ImageCompression? = .lz) {
+    public convenience init(info: ConnectionInfo, display: any DisplaySink) {
+        self.init(info: info, display: display, compression: .lz)
+    }
+
+    /// `compression` is what to ask for the images. Nil leaves the choice to the server.
+    package init(
+        info: ConnectionInfo, display: any DisplaySink, compression: ImageCompression?,
+        record: (@Sendable (Message?) -> Void)? = nil
+    ) {
+        self.record = record
         self.info = info
         self.display = display
         self.compression = compression
@@ -179,6 +189,7 @@ public final class SpiceSession: Sendable {
             link.send(ClientMessage.Display.streamReport) { report.write(to: &$0) }
         }
         try await link.run { message in
+            record?(message)
             guard let message = try DisplayMessage(message) else { return }
             do {
                 try display.handle(message)
@@ -199,6 +210,7 @@ public final class SpiceSession: Sendable {
             default: break
             }
         } endOfBatch: {
+            record?(nil)
             display.flush()
         }
     }

@@ -1,6 +1,6 @@
 /* Writes the codec fixtures with the encoders of the SPICE server. See build.sh.
  *
- * With `bench` it measures instead the reference QUIC decoder on a large image. */
+ * With `bench` it writes instead recordings of a large picture, to measure the client. */
 #include <glib.h>
 #include <lz4.h>
 #include <stdio.h>
@@ -9,6 +9,7 @@
 #include <time.h>
 #include <zlib.h>
 
+#include "common/lz.h"
 #include "common/quic.h"
 #include "glz-encoder.h"
 
@@ -152,30 +153,94 @@ static void lz4(const char *name, int format, int bytes, bool bottom_up)
     save(name, out, now - out, "wb");
 }
 
-/* ---- Speed of the reference decoder ---- */
+/* ---- Recordings to measure the client ---- */
 
-/* `path` holds 1920 x 1080 pixels as BGRA. Writes the QUIC image next to it. */
+G_GNUC_NORETURN static void lz_error(LzUsrContext *usr, const char *format, ...) { puts(format); exit(1); }
+static void lz_note(LzUsrContext *usr, const char *format, ...) {}
+static void *lz_malloc(LzUsrContext *usr, int size) { return malloc(size); }
+static void lz_free(LzUsrContext *usr, void *pointer) { free(pointer); }
+static int lz_more_space(LzUsrContext *usr, uint8_t **space) { return 0; }
+static int lz_more_lines(LzUsrContext *usr, uint8_t **lines) { return 0; }
+
+enum { W = 1920, H = 1080 };
+
+static GString *message;
+static void byte(uint8_t value) { g_string_append_len(message, (char *)&value, 1); }
+static void word(uint32_t value) { g_string_append_len(message, (char *)&value, 4); }
+
+static void write_message(FILE *file, uint16_t type)
+{
+    uint32_t size = message->len;
+    fwrite(&type, 2, 1, file);
+    fwrite(&size, 4, 1, file);
+    fwrite(message->str, 1, size, file);
+    g_string_truncate(message, 0);
+}
+
+/* A session that shows one picture, in the format of the Benchmark tool. */
+static void record(const char *path, const char *name, int image_type, const void *data, uint32_t size)
+{
+    char *output = g_strconcat(path, ".", name, NULL);
+    FILE *file = fopen(output, "wb");
+    if (!file) { perror(output); exit(1); }
+    message = g_string_new(NULL);
+    word(0); word(W); word(H); word(32); word(1);
+    write_message(file, 314); /* Create the surface. */
+    write_message(file, 0);
+    word(0); word(0); word(0); word(H); word(W); byte(0); /* Base. */
+    word(21 + 4 + 16 + 2 + 1 + 13);
+    word(0); word(0); word(H); word(W);
+    byte(8); byte(0); byte(1); /* Put, nearest. */
+    for (int i = 0; i < 13; i++) byte(0);
+    word(1); word(0); byte(image_type); byte(0); word(W); word(H);
+    word(size);
+    g_string_append_len(message, data, size);
+    write_message(file, 304); /* Copy. */
+    write_message(file, 0);
+    fclose(file);
+    printf("%s: %u kB\n", output, size / 1024);
+}
+
+/* `path` holds 1920 x 1080 pixels as BGRA. Writes a recording for each codec next to it, and
+ * measures the reference QUIC decoder. */
 static void bench(const char *path)
 {
-    enum { W = 1920, H = 1080, ROUNDS = 20 };
-    uint8_t *pixels = malloc(W * H * 4);
+    uint8_t *pixels = malloc(W * H * 4), *out = malloc(W * H * 6);
     FILE *file = fopen(path, "rb");
     if (!file || fread(pixels, 4, W * H, file) != W * H) { perror(path); exit(1); }
-    uint32_t *out;
-    size_t size = encode_quic(QUIC_IMAGE_TYPE_RGB32, 4, pixels, W, H, &out);
-    char *name = g_strconcat(path, ".quic", NULL);
-    directory = "/";
-    save(name, out, size, "wb");
+
+    LzUsrContext lz_context = {lz_error, lz_note, lz_note, lz_malloc, lz_free, lz_more_space, lz_more_lines};
+    int size = lz_encode(lz_create(&lz_context), LZ_IMAGE_TYPE_RGB32, W, H, true, pixels, H, W * 4, out, W * H * 6);
+    record(path, "lz", 101, out, size);
+
+    GlzContext context = {{glz_error, glz_note, glz_note, glz_malloc, glz_free, glz_more_lines, glz_more_space,
+                           glz_free_image}};
+    GlzEncoderContext *glz = glz_encoder_create(0, glz_enc_dictionary_create(4 << 20, 1, &context.base), &context.base);
+    GlzEncDictImageContext *image;
+    size = glz_encode(glz, LZ_IMAGE_TYPE_RGB32, W, H, true, pixels, H, W * 4, out, W * H * 6, NULL, &image);
+    record(path, "glz", 102, out, size);
+
+    uint8_t *packed = malloc(LZ4_compressBound(W * H * 4) + 6);
+    packed[0] = 1;
+    packed[1] = 8;
+    size = LZ4_compress_default((char *)pixels, (char *)packed + 6, W * H * 4, LZ4_compressBound(W * H * 4));
+    uint32_t length = GUINT32_TO_BE(size);
+    memcpy(packed + 2, &length, 4);
+    record(path, "lz4", 109, packed, size + 6);
+
+    uint32_t *words;
+    size = encode_quic(QUIC_IMAGE_TYPE_RGB32, 4, pixels, W, H, &words);
+    record(path, "quic", 1, words, size);
     QuicContext *quic = quic_create(&quic_context);
+    enum { ROUNDS = 20 };
     clock_t start = clock();
     for (int i = 0; i < ROUNDS; i++) {
         QuicImageType type;
         int width, height;
-        quic_decode_begin(quic, out, size / 4, &type, &width, &height);
+        quic_decode_begin(quic, words, size / 4, &type, &width, &height);
         quic_decode(quic, QUIC_IMAGE_TYPE_RGB32, pixels, W * 4);
     }
-    printf("%s: %zu kB, reference decoder %.2f ms\n", path, size / 1024,
-           (clock() - start) * 1000.0 / CLOCKS_PER_SEC / ROUNDS);
+    printf("reference QUIC decoder: %.2f ms\n", (clock() - start) * 1000.0 / CLOCKS_PER_SEC / ROUNDS);
 }
 
 int main(int argc, char **argv)

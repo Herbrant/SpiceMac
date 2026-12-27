@@ -5,7 +5,8 @@
 #
 # The first directory is the source of the SPICE server (with the generated files, as in the release
 # archive), the second one has the headers `spice/*.h`. It needs glib, pixman and lz4 from Homebrew.
-# With a picture of 1920x1080 pixels, it measures the reference decoder instead.
+# With a picture of 1920x1080 pixels, it writes instead a recording of it for each codec, for
+# `Benchmark replay`, and measures the reference QUIC decoder.
 set -eu
 server=$(cd "$1" && pwd)
 protocol=$(cd "$2" && pwd)

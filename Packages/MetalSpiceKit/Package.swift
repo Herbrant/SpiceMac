@@ -12,6 +12,7 @@ let package = Package(
         .target(name: "SpiceTransport", dependencies: ["SpiceProtocol"]),
         .target(name: "SpiceClient", dependencies: ["SpiceProtocol", "SpiceTransport"]),
         .target(name: "SpiceRenderer", dependencies: ["SpiceProtocol"], resources: [.process("Shaders.metal")]),
+        .executableTarget(name: "Benchmark", dependencies: ["SpiceProtocol", "SpiceClient", "SpiceRenderer"]),
         .testTarget(name: "SpiceProtocolTests", dependencies: ["SpiceProtocol"], resources: [.copy("Fixtures")]),
         .testTarget(name: "SpiceTransportTests", dependencies: ["SpiceTransport"]),
         .testTarget(name: "SpiceClientTests", dependencies: ["SpiceClient", "SpiceRenderer"]),

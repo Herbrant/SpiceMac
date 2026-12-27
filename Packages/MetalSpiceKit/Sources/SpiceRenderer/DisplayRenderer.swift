@@ -58,6 +58,8 @@ public final class DisplayRenderer: DisplaySink, @unchecked Sendable {
     private let filters: (nearest: any MTLSamplerState, linear: any MTLSamplerState)
     private let notify: @Sendable (RendererEvent) -> Void
     private let front = Mutex(Front())
+    /// Called with the time in seconds that the GPU spent on each batch, to measure it.
+    package var batchCompleted: (@Sendable (Double) -> Void)?
 
     // Confined to the display channel.
     private let staging: StagingMemory
@@ -176,6 +178,9 @@ public final class DisplayRenderer: DisplaySink, @unchecked Sendable {
         if let commands {
             encoder?.endEncoding()
             staging.finish(commands)
+            if let batchCompleted {
+                commands.addCompletedHandler { batchCompleted($0.gpuEndTime - $0.gpuStartTime) }
+            }
             commands.commit()
             self.commands = nil
             encoder = nil
