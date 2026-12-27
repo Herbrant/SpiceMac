@@ -2,12 +2,13 @@
 # Builds the application for distribution: build/dist/SpiceMac-<version>-arm64.dmg
 # Usage: scripts/package.sh 1.2.3
 #
+# Spotlight ignores folders named .noindex: only the installed application shows up there.
 # There is no Developer ID, so the signature is ad hoc and the application is not notarized.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [ $# -eq 1 ] || { sed -n '2,3s/^# \{0,1\}//p' "$0" >&2; exit 64; }
 version=$1
-app=build/ReleaseData/Build/Products/Release/SpiceMac.app
+app=build/ReleaseData.noindex/Build/Products/Release/SpiceMac.app
 dmg=build/dist/SpiceMac-$version-arm64.dmg
 
 fail() { echo "$1" >&2; exit 1; }
@@ -15,7 +16,7 @@ fail() { echo "$1" >&2; exit 1; }
 # Without the base entitlements: they let any process debug the application.
 rm -rf "$app"
 xcodebuild -quiet -project SpiceMac.xcodeproj -scheme SpiceMac -configuration Release \
-    -destination 'generic/platform=macOS' -derivedDataPath build/ReleaseData \
+    -destination 'generic/platform=macOS' -derivedDataPath build/ReleaseData.noindex \
     ARCHS=arm64 MARKETING_VERSION="$version" CURRENT_PROJECT_VERSION="$(git rev-list --count HEAD)" \
     CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO build
 
