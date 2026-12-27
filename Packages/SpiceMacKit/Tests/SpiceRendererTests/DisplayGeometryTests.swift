@@ -29,6 +29,16 @@ struct DisplayGeometryTests {
         #expect(far.scale == 1.5)
     }
 
+    /// A side of the frame would be zero, and the position not a number.
+    @Test func thinGuests() throws {
+        for guest in [CGSize(width: 16384, height: 1), CGSize(width: 1, height: 16384)] {
+            let geometry = try #require(DisplayGeometry(guest: guest, container: CGSize(width: 1024, height: 768)))
+            #expect(geometry.frame.width >= 1 && geometry.frame.height >= 1)
+            let point = geometry.guestPoint(at: CGPoint(x: 5000, y: 5000))
+            #expect(point == Point(x: Int(guest.width) - 1, y: Int(guest.height) - 1))
+        }
+    }
+
     @Test func emptySizes() {
         #expect(DisplayGeometry(guest: .zero, container: CGSize(width: 1, height: 1)) == nil)
         #expect(DisplayGeometry(guest: CGSize(width: 1, height: 1), container: .zero) == nil)

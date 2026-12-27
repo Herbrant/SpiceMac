@@ -16,7 +16,9 @@ public struct DisplayGeometry: Equatable, Sendable {
         if whole >= 1, min(container.width - guest.width * whole, container.height - guest.height * whole) < 8 * whole {
             scale = whole
         }
-        let size = CGSize(width: (guest.width * scale).rounded(), height: (guest.height * scale).rounded())
+        // Never less than a pixel, however long and thin the guest is: positions are divided by it.
+        let size = CGSize(
+            width: max(1, (guest.width * scale).rounded()), height: max(1, (guest.height * scale).rounded()))
         self.guest = guest
         frame = CGRect(
             x: ((container.width - size.width) / 2).rounded(.down),
