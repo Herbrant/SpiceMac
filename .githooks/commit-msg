@@ -1,0 +1,35 @@
+#!/bin/sh
+# Enforces Conventional Commits and rejects coding-agent attribution.
+# Enable with: git config core.hooksPath .githooks
+
+msg_file="$1"
+# Ignore comments and everything below the scissors line of `git commit -v`.
+msg=$(sed -e '/^# -* >8 -*$/,$d' -e '/^#/d' "$msg_file")
+subject=$(printf '%s\n' "$msg" | sed -n '/[^[:space:]]/{p;q;}')
+
+fail() {
+    printf 'commit-msg: %s\n' "$1" >&2
+    exit 1
+}
+
+agents='claude|anthropic|copilot|codex|openai|chatgpt|cursor|gemini|devin|aider|windsurf|opencode'
+if printf '%s\n' "$msg" | grep -Eiq "^[[:space:]]*(co-authored-by|signed-off-by|assisted-by|generated-by)[[:space:]]*:.*($agents)"; then
+    fail 'coding-agent attribution trailers are not allowed.'
+fi
+if printf '%s\n' "$msg" | grep -Eiq "(generated|created|written|made)[[:space:]]+(with|by|using)[^[:alnum:]]*($agents)"; then
+    fail 'coding-agent attribution is not allowed.'
+fi
+
+# Messages git writes itself.
+case "$subject" in
+    'Merge '* | 'Revert "'* | 'fixup! '* | 'squash! '* | 'amend! '*) exit 0 ;;
+esac
+
+types='feat|fix|perf|refactor|test|docs|build|ci|chore'
+scopes='protocol|transport|client|renderer|app|usb|testserver'
+if ! printf '%s\n' "$subject" | grep -Eq "^($types)(\(($scopes)\))?!?: [^[:space:]].*$"; then
+    printf 'commit-msg: not a Conventional Commit: %s\n' "$subject" >&2
+    printf '  format: type(scope)!: description\n  types:  %s\n  scopes: %s (optional)\n' "$types" "$scopes" >&2
+    exit 1
+fi
+[ "${#subject}" -le 72 ] || fail "subject is ${#subject} characters long (max 72)."

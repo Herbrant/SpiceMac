@@ -1,0 +1,19 @@
+.DS_Store
+
+# Xcode and SwiftPM
+build/
+DerivedData/
+.build/
+.swiftpm/
+xcuserdata/
+*.xcuserstate
+*.profraw
+
+# Local-only settings
+.claude/settings.local.json
+
+# Connection files hold access tickets
+*.vv
+
+# Test server output (certificates, generated connection files)
+TestServer/out/
