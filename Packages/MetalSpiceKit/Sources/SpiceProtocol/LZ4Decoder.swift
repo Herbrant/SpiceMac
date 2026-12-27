@@ -80,6 +80,13 @@ public enum LZ4Decoder {
             return length
         }
 
+        // Most pieces are short: copying more than needed is faster than counting.
+        @inline(__always)
+        func copy16(from source: UnsafePointer<UInt8>, to target: UnsafeMutablePointer<UInt8>) {
+            let value = UnsafeRawPointer(source).loadUnaligned(as: SIMD16<UInt8>.self)
+            UnsafeMutableRawPointer(target).storeBytes(of: value, as: SIMD16<UInt8>.self)
+        }
+
         while position < end {
             let token = Int(input[position])
             position += 1
@@ -87,7 +94,11 @@ public enum LZ4Decoder {
             guard literals <= end - position, literals <= size - written else {
                 throw MalformedData("LZ4 literals out of range")
             }
-            (output + written).update(from: input + position, count: literals)
+            if literals <= 16, end - position >= 16, size - written >= 16 {
+                copy16(from: input + position, to: output + written)
+            } else {
+                (output + written).update(from: input + position, count: literals)
+            }
             position += literals
             written += literals
             // The last sequence of a block has no match.
@@ -101,7 +112,9 @@ public enum LZ4Decoder {
                 throw MalformedData("LZ4 match out of range")
             }
             let target = output + written
-            if distance >= length {
+            if distance >= 16, length <= 16, size - written >= 16 {
+                copy16(from: target - distance, to: target)
+            } else if distance >= length {
                 target.update(from: target - distance, count: length)
             } else {
                 // Doubles the repeated part at each step.
