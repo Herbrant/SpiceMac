@@ -34,7 +34,8 @@ swift test --filter LZDecoderTests               # one suite
 MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1 swift test --filter SpiceRendererTests
 
 TestServer/run.sh                                # SPICE server in Docker, connection files in TestServer/out
-TestServer/run.sh stop
+TestServer/run.sh video ['spice:mjpeg']           # SPICE server that plays a video, out/video.vv
+TestServer/run.sh stop                           # both
 METALSPICE_SNAPSHOT=/tmp/guest.png swift test --filter drawsTheGuest   # look at the picture
 ```
 
@@ -42,6 +43,12 @@ METALSPICE_SNAPSHOT=/tmp/guest.png swift test --filter drawsTheGuest   # look at
 boot menu (Enter skips it) and shows the desktop about 15 seconds later. Run it after any change to
 transport, session or renderer. A SPICE server keeps one client: a test or an app that connects
 disconnects the previous one.
+
+`Benchmark` records and replays sessions: see `docs/performance.md`, and measure before and after a
+change to decoders or renderer. Recordings show what was on the screen: never commit them.
+
+`Tests/Reference/build.sh` rebuilds the expected results of codecs and drawing operations with the
+C code of spice-common. The flaws of that code are left out of the cases: see `drawings.c`.
 
 ## Architecture
 
@@ -54,12 +61,19 @@ disconnects the previous one.
   *below* TLS and sends the target unchanged: for Proxmox it is an access token, not a host name.
 - `SpiceClient`: `ChannelLink` (handshake, acknowledgments), `SpiceSession` (one task per channel),
   `InputSender` (thread-safe, merges motions when the server is behind).
-- `SpiceRenderer`: `DisplayRenderer` implements `DisplaySink`.
+- `SpiceRenderer`: `DisplayRenderer` implements `DisplaySink`, `ImageStore` decodes and caches images,
+  `VideoDecoder` wraps VideoToolbox, `Rasterizer` makes the coverage of lines, text and masks.
+- `Benchmark`: command line tool, not part of the application.
 
 Path of a picture: the display channel parses a message, the image is decoded straight into a shared
 `MTLBuffer`, a compute kernel draws it on the surface, `flush` commits one command buffer for each
 batch received, and `DisplayView` presents at the next refresh. The display link is paused when
 nothing changed: an idle guest must cost no CPU and no GPU.
+
+Path of a video: `VideoDecoder` turns each frame into NV12 textures without copies and `spice_video`
+draws them on the surface. Frames are shown at once; `StreamReporter` tells the server how late they
+are, so that it adapts the quality. A stream that cannot be decoded throws `UnplayableVideo`: the
+server is told, and the session goes on.
 
 Rules worth knowing:
 
@@ -68,6 +82,10 @@ Rules worth knowing:
 - Surfaces are `r32Uint` textures holding `0xAARRGGBB`, because SPICE raster operations are bitwise;
   a `bgra8Unorm` view presents them. Every decoder outputs that format, rows top to bottom, opaque
   when the source has no alpha.
+- Every raster operation is a ROP3 truth table of 8 bits. `spice_fill` and `spice_copy` are the fast
+  paths, `spice_combine` does everything else.
+- Images are decoded in the order of the stream even when nothing shows them: GLZ and the caches
+  refer to earlier ones.
 - The structures in `Pipelines.swift` must match those in `Shaders.metal`.
 - What cannot be drawn is reported with `RendererEvent.unsupported`, never drawn wrong.
 - The LZ fixtures come from the C encoder of spice-common. Use the reference implementation for new

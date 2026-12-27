@@ -17,3 +17,6 @@ xcuserdata/
 
 # Test server output (certificates, generated connection files)
 TestServer/out/
+
+# Recorded sessions show what was on the screen
+*.rec

@@ -11,15 +11,15 @@ bundled: no GTK, GLib or GStreamer.
 - Connections over TCP and TLS, with a private certificate authority and subject.
 - `.vv` files from Proxmox VE (through its proxy) and `spice://` links.
 - Display, keyboard, mouse (absolute and captured) and guest pointer.
+- All the image formats of SPICE (QUIC, LZ, GLZ, LZ4, JPEG) and MJPEG, H.264 and HEVC video, decoded
+  by the hardware when it can.
 - A library of servers, with the passwords in the keychain. English and Italian.
 
 ## What is missing
 
-- Images compressed with QUIC or GLZ. MetalSpice asks the server for LZ, so they appear only with
-  servers too old to let the client choose.
-- H.264 and HEVC video, some drawing operations of old guests.
 - Shared clipboard, guest resolution that follows the window, several monitors, SSH tunnels.
 - USB redirection, audio.
+- VP8 and VP9 video: macOS has no decoder for them, so the server uses another codec.
 
 ## Build
 
@@ -32,7 +32,9 @@ open build/DerivedData/Build/Products/Debug/MetalSpice.app
 ```
 
 `TestServer/run.sh` starts a small virtual machine in Docker to try it on. Open one of the files it
-writes in `TestServer/out`.
+writes in `TestServer/out`. `TestServer/run.sh video` starts a server that only plays a video.
+
+[docs/performance.md](docs/performance.md) tells how fast it is and how to measure it.
 
 ## Keys
 
