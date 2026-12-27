@@ -170,6 +170,37 @@ struct VideoTests {
         try await check(frames, codec, shift: 3)
     }
 
+    /// The picture parameters `id` 0 as others with identifier 1, which no picture uses.
+    static func renumbered(_ unit: Data, header: Int) -> Data {
+        // The code of 0 is the bit 1, that of 1 is 010: everything after moves by two bits.
+        var bits = unit.dropFirst(header).flatMap { byte in (0 ..< 8).map { byte >> (7 - $0) & 1 } }
+        bits.replaceSubrange(0 ..< 1, with: [0, 1, 0])
+        while bits.last == 0 { bits.removeLast() }
+        while bits.count % 8 != 0 { bits.append(0) }
+        return unit.prefix(header) + Data(stride(from: 0, to: bits.count, by: 8).map { start in
+            bits[start ..< start + 8].reduce(0) { $0 << 1 | $1 }
+        })
+    }
+
+    /// Those that come later must not take the place of the ones in use.
+    @Test(arguments: [VideoCodec.h264, .h265]) func severalPictureParameters(codec: VideoCodec) async throws {
+        var frames = try Self.encode(codec, matrix: kCVImageBufferYCbCrMatrix_ITU_R_709_2)
+        let header = codec == .h264 ? 1 : 2
+        func isPictureSet(_ unit: Data) -> Bool {
+            codec == .h264 ? unit.first! & 0x1F == 8 : unit.first! >> 1 & 0x3F == 34
+        }
+        var first = Data()
+        for unit in VideoDecoder.units(frames[0]) {
+            first += Data([0, 0, 0, 1]) + unit
+            if isPictureSet(unit) {
+                #expect(unit[unit.startIndex + header] & 0x80 != 0)
+                first += Data([0, 0, 0, 1]) + Self.renumbered(Data(unit), header: header)
+            }
+        }
+        frames[0] = first
+        try await check(frames, codec, shift: 3)
+    }
+
     /// A stream that cannot be shown must not end the session.
     @Test func brokenVideoIsReportedOnce() throws {
         for (id, codec, frame) in [

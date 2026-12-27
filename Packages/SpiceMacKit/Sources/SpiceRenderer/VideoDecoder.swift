@@ -14,8 +14,14 @@ final class VideoDecoder {
     private let codec: VideoCodec
     private var format: CMVideoFormatDescription?
     private var session: VTDecompressionSession?
-    /// Parameter sets by type of unit: they describe the video, and are repeated now and then.
-    private var parameterSets: [UInt8: Data] = [:]
+    /// They describe the video, and are repeated now and then.
+    private var parameterSets: [ParameterSet: Data] = [:]
+
+    private struct ParameterSet: Hashable {
+        let type: UInt8
+        /// A video can have several picture parameter sets, and each picture says which one it uses.
+        var id = 0
+    }
 
     init(_ codec: VideoCodec) {
         self.codec = codec
@@ -132,8 +138,12 @@ final class VideoDecoder {
             guard let first = unit.first else { continue }
             let type = codec == .h264 ? first & 0x1F : first >> 1 & 0x3F
             if parameterTypes.contains(type) {
-                if parameterSets[type] != unit {
-                    parameterSets[type] = Data(unit)
+                let isPicture = type == parameterTypes.last
+                let key = ParameterSet(type: type, id: isPicture ? try pictureSetID(unit) : 0)
+                if parameterSets[key] != unit {
+                    // Those of the pictures refer to the others: after a change they come again.
+                    if !isPicture { parameterSets = parameterSets.filter { $0.key.type != parameterTypes.last } }
+                    parameterSets[key] = Data(unit)
                     changed = true
                 }
                 continue
@@ -143,12 +153,27 @@ final class VideoDecoder {
             withUnsafeBytes(of: UInt32(unit.count).bigEndian) { output.append(contentsOf: $0) }
             output.append(unit)
         }
-        let sets = parameterTypes.compactMap { parameterSets[$0] }
-        if changed || session == nil, sets.count == parameterTypes.count { try open(description(sets)) }
+        if changed || session == nil {
+            let sets = parameterTypes.map { type in
+                parameterSets.filter { $0.key.type == type }.sorted { $0.key.id < $1.key.id }.map(\.value)
+            }
+            if sets.allSatisfy({ !$0.isEmpty }) { try open(description(sets.flatMap { $0 })) }
+        }
         return output.isEmpty ? nil : output
     }
 
-    /// In the order VideoToolbox expects.
+    /// The identifier of a picture parameter set: an Exp-Golomb code right after the header.
+    private func pictureSetID(_ unit: Data) throws -> Int {
+        var bits: UInt32 = 0
+        for (index, byte) in unit.dropFirst(codec == .h264 ? 1 : 2).prefix(3).enumerated() {
+            bits |= UInt32(byte) << UInt32(24 - 8 * index)
+        }
+        let zeros = bits.leadingZeroBitCount
+        guard zeros <= 8 else { throw MalformedData("invalid video parameters") }
+        return Int((bits << UInt32(zeros)) >> UInt32(31 - zeros)) - 1
+    }
+
+    /// In the order VideoToolbox expects, with that of the pictures at the end.
     private var parameterTypes: [UInt8] { codec == .h264 ? [7, 8] : [32, 33, 34] }
 
     private func description(_ sets: [Data]) throws -> CMVideoFormatDescription {
