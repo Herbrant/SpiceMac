@@ -1,0 +1,45 @@
+# MetalSpice
+
+A native SPICE client for macOS: see and control the virtual machines of Proxmox VE, libvirt and
+QEMU. The protocol is written in Swift, the display is drawn by the GPU with Metal, and nothing is
+bundled: no GTK, GLib or GStreamer.
+
+> MetalSpice is in early development.
+
+## What works
+
+- Connections over TCP and TLS, with a private certificate authority and subject.
+- `.vv` files from Proxmox VE (through its proxy) and `spice://` links.
+- Display, keyboard, mouse (absolute and captured) and guest pointer.
+- A library of servers, with the passwords in the keychain. English and Italian.
+
+## What is missing
+
+- Images compressed with QUIC or GLZ. MetalSpice asks the server for LZ, so they appear only with
+  servers too old to let the client choose.
+- H.264 and HEVC video, some drawing operations of old guests.
+- Shared clipboard, guest resolution that follows the window, several monitors, SSH tunnels.
+- USB redirection, audio.
+
+## Build
+
+You need macOS 26 or later and Xcode 27 with the Metal toolchain
+(`xcodebuild -downloadComponent MetalToolchain`). Open `MetalSpice.xcodeproj` and run, or:
+
+```sh
+xcodebuild -project MetalSpice.xcodeproj -scheme MetalSpice -derivedDataPath build/DerivedData build
+open build/DerivedData/Build/Products/Debug/MetalSpice.app
+```
+
+`TestServer/run.sh` starts a small virtual machine in Docker to try it on. Open one of the files it
+writes in `TestServer/out`.
+
+## Keys
+
+- <kbd>⌘</kbd> is the Windows key in the guest; Settings can make it Ctrl.
+- When the guest has only a relative mouse, a click captures the pointer and <kbd>⌃</kbd><kbd>⌥</kbd>
+  releases it. Install `spice-vdagent` in the guest to avoid the capture.
+
+## License
+
+GPL-3.0-or-later. See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
