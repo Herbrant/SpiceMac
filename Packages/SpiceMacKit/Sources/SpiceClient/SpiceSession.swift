@@ -254,12 +254,17 @@ public final class SpiceSession: Sendable {
     }
 
     private static func initializeDisplay(_ link: ChannelLink) {
-        link.send(ClientMessage.Display.initialize) {
-            $0.write(UInt8(1))
-            $0.write(imageCachePixels)
-            $0.write(UInt8(1))
-            $0.write(Int32(Image.dictionaryPixels))
-        }
+        link.send(ClientMessage.Display.initialize) { writeInitialization(of: link.id, to: &$0) }
+    }
+
+    /// The server shares the images and the GLZ dictionary between the channels that ask for the same
+    /// identifier, but here each channel decodes its own: they must all be different.
+    static func writeInitialization(of channel: UInt8, to writer: inout ByteWriter) {
+        let cache = channel &+ 1
+        writer.write(cache)
+        writer.write(imageCachePixels)
+        writer.write(cache)
+        writer.write(Int32(Image.dictionaryPixels))
     }
 
     private func runDisplay(_ link: ChannelLink, _ display: any DisplaySink) async throws {
