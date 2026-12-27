@@ -100,6 +100,19 @@ struct DesktopTests {
         }
     }
 
+    /// A SPICE server crashes if its display channel closes while it starts.
+    @Test func leavesAtOnce() async throws {
+        for _ in 0 ..< 40 {
+            let session = SpiceSession(info: try TestServer.info("desktop"), display: try DisplayRenderer { _ in })
+            let run = Task { try await session.run() }
+            for await case .connected in session.events { break }
+            try await Task.sleep(for: .milliseconds(.random(in: 0 ... 20)))
+            run.cancel()
+            _ = await run.result
+        }
+        _ = try await Client(TestServer.info("desktop"))
+    }
+
     @Test func severalMonitors() async throws {
         let client = try await Client(TestServer.info("desktop"))
         try await client.show([CGSize(width: 800, height: 600), CGSize(width: 1024, height: 700)])

@@ -19,6 +19,8 @@ final class ChannelLink: Sendable {
     private let stream: ByteStream
     private let miniHeader: Bool
     private let encoder: Mutex<MessageFramer>
+    /// Whether something has arrived after the handshake.
+    private let isInUse = Atomic(false)
 
     private init(type: ChannelType, id: UInt8, stream: ByteStream, reply: LinkReply) {
         self.type = type
@@ -28,6 +30,8 @@ final class ChannelLink: Sendable {
         miniHeader = reply.commonCapabilities.contains(.miniHeader)
         encoder = Mutex(MessageFramer(miniHeader: miniHeader))
     }
+
+    deinit { close() }
 
     // MARK: Handshake
 
@@ -124,6 +128,8 @@ final class ChannelLink: Sendable {
         try await withTaskCancellationHandler {
             while true {
                 framer.append(try await stream.receive())
+                isInUse.store(true, ordering: .relaxed)
+                try Task.checkCancellation()
                 while let message = try framer.next() {
                     if untilAck > 0 {
                         untilAck -= 1
@@ -156,11 +162,18 @@ final class ChannelLink: Sendable {
                 try endOfBatch()
             }
         } onCancel: {
-            stream.close()
+            close()
         }
     }
 
+    /// The SPICE server crashes, and the virtual machine with it, if a display channel closes while
+    /// it is starting: see `display_channel_client_wait_for_init`. Its first message means that it
+    /// has finished, thus before that the connection stays open for another moment.
     func close() {
-        stream.close()
+        if type == .display, !isInUse.load(ordering: .relaxed) {
+            DispatchQueue.global().asyncAfter(deadline: .now() + 1) { [stream] in stream.close() }
+        } else {
+            stream.close()
+        }
     }
 }

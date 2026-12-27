@@ -188,9 +188,12 @@ public final class SpiceSession: Sendable {
         let links = try await withThrowingTaskGroup(of: ChannelLink.self) { group in
             func open(_ type: ChannelType, _ id: UInt8, _ capabilities: [DisplayCapability] = []) {
                 group.addTask {
-                    try await ChannelLink.open(
+                    let link = try await ChannelLink.open(
                         type, id: id, connectionID: list.connectionID, capabilities: capabilities.map(\.rawValue),
                         info: info)
+                    // The server does nothing else until this arrives.
+                    if type == .display { Self.initializeDisplay(link) }
+                    return link
                 }
             }
             for id in displays.keys {
@@ -221,13 +224,16 @@ public final class SpiceSession: Sendable {
         }
     }
 
-    private func runDisplay(_ link: ChannelLink, _ display: any DisplaySink) async throws {
+    private static func initializeDisplay(_ link: ChannelLink) {
         link.send(ClientMessage.Display.initialize) {
             $0.write(UInt8(1))
-            $0.write(Self.imageCachePixels)
+            $0.write(imageCachePixels)
             $0.write(UInt8(1))
             $0.write(Int32(Image.dictionaryPixels))
         }
+    }
+
+    private func runDisplay(_ link: ChannelLink, _ display: any DisplaySink) async throws {
         let supported = link.serverCapabilities
         if let compression, supported.contains(.preferredCompression) {
             link.send(ClientMessage.Display.preferredCompression) { $0.write(compression.rawValue) }
