@@ -9,7 +9,22 @@ It includes code and definitions derived from the projects below.
 affiliates, GNU Lesser General Public License 2.1 or later.
 
 - `LZDecoder.swift` is a Swift port of `common/lz.c` and `common/lz_decompress_tmpl.c`.
+- `QUICDecoder.swift` is a Swift port of `common/quic.c`, `common/quic_tmpl.c` and
+  `common/quic_family_tmpl.c`. QUIC is based on SFALIC by Roman Starosolski.
+- The curves in `Drawing.swift` follow `common/canvas_base.c`.
 - The message layouts follow `spice.proto`.
+
+## spice-gtk
+
+<https://gitlab.freedesktop.org/spice/spice-gtk>, Copyright (C) 2009-2010 Red Hat, Inc., GNU Lesser
+General Public License 2.1 or later.
+
+- `GLZDecoder.swift` is a Swift port of `src/decode-glz.c` and `src/decode-glz-tmpl.c`.
+
+## X.Org
+
+The lines in `Rasterizer.swift` cover the same pixels as `mi/mizerline.c` of the X server, which
+spice-common includes as `common/lines.c`. No code was copied.
 
 ## FastLZ
 
