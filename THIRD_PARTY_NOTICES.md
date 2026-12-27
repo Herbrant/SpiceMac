@@ -20,6 +20,7 @@ affiliates, GNU Lesser General Public License 2.1 or later.
 General Public License 2.1 or later.
 
 - `GLZDecoder.swift` is a Swift port of `src/decode-glz.c` and `src/decode-glz-tmpl.c`.
+- `GuestAgent.swift` counts the clipboard grabs like `src/channel-main.c`. No code was copied.
 
 ## X.Org
 
@@ -54,7 +55,7 @@ SPICE's LZ compression is derived from FastLZ, under the MIT license:
 
 ## spice-protocol
 
-`Constants.swift` takes its values from the headers of
+`Constants.swift` and `AgentMessage.swift` take their values from the headers of
 <https://gitlab.freedesktop.org/spice/spice-protocol>, under the BSD 3-clause license:
 
 > Copyright (C) 2013 Red Hat, Inc.

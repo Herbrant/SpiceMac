@@ -13,13 +13,29 @@ bundled: no GTK, GLib or GStreamer.
 - Display, keyboard, mouse (absolute and captured) and guest pointer.
 - All the image formats of SPICE (QUIC, LZ, GLZ, LZ4, JPEG) and MJPEG, H.264 and HEVC video, decoded
   by the hardware when it can.
+- Clipboard shared with the guest: text and images.
+- Guest resolution that follows the window, also at full Retina resolution, and a window for each
+  monitor of the guest.
+- SSH tunnels, with your keys and your `~/.ssh/config`, for the servers that listen only locally.
 - A library of servers, with the passwords in the keychain. English and Italian.
 
 ## What is missing
 
-- Shared clipboard, guest resolution that follows the window, several monitors, SSH tunnels.
 - USB redirection, audio.
 - VP8 and VP9 video: macOS has no decoder for them, so the server uses another codec.
+
+## In the virtual machine
+
+Clipboard, resolution and monitors need the SPICE agent in the guest: `spice-vdagent` on Linux, the
+[SPICE guest tools](https://www.spice-space.org/download.html) on Windows.
+
+- On Linux the desktop environment applies the resolution: GNOME and KDE do, bare window managers
+  do not.
+- To use several monitors, give the virtual machine more than one: `heads='2'` in the video device
+  of libvirt, "SPICE dual monitor" in the display settings of Proxmox VE. Then choose them in the
+  menu Virtual Machine > Displays.
+- The guest knows that you copied something on the Mac, but gets it only when it pastes. What is
+  copied in the guest comes to the Mac at once. Settings can turn this off.
 
 ## Build
 
@@ -32,7 +48,8 @@ open build/DerivedData/Build/Products/Debug/MetalSpice.app
 ```
 
 `TestServer/run.sh` starts a small virtual machine in Docker to try it on. Open one of the files it
-writes in `TestServer/out`. `TestServer/run.sh video` starts a server that only plays a video.
+writes in `TestServer/out`. `TestServer/run.sh video` starts a server that only plays a video,
+`TestServer/run.sh desktop` a virtual machine with the SPICE agent.
 
 [docs/performance.md](docs/performance.md) tells how fast it is and how to measure it.
 

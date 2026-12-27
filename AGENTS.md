@@ -35,7 +35,8 @@ MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1 swift test --filter SpiceRendererTests
 
 TestServer/run.sh                                # SPICE server in Docker, connection files in TestServer/out
 TestServer/run.sh video ['spice:mjpeg']           # SPICE server that plays a video, out/video.vv
-TestServer/run.sh stop                           # both
+TestServer/run.sh desktop                        # guest with X11 and spice-vdagent, behind SSH too
+TestServer/run.sh stop                           # all of them
 METALSPICE_SNAPSHOT=/tmp/guest.png swift test --filter drawsTheGuest   # look at the picture
 ```
 
@@ -57,10 +58,13 @@ C code of spice-common. The flaws of that code are left out of the cases: see `d
 
 - `SpiceProtocol`: messages, capabilities, image decoders, `.vv` and `spice://` parsing. No UI, no
   Metal, no network.
-- `SpiceTransport`: `ByteStream` over Network.framework. `ConnectFramer` opens the proxy tunnel
+- `SpiceTransport`: `SSHTunnel` runs `/usr/bin/ssh` and leads each port to a private local socket;
+  `ByteStream` over Network.framework. `ConnectFramer` opens the proxy tunnel
   *below* TLS and sends the target unchanged: for Proxmox it is an access token, not a host name.
 - `SpiceClient`: `ChannelLink` (handshake, acknowledgments), `SpiceSession` (one task per channel),
-  `InputSender` (thread-safe, merges motions when the server is behind).
+  `InputSender` (thread-safe, merges motions when the server is behind), `GuestAgent` (messages of
+  spice-vdagent), `ClipboardSharing` (the policy: the guest hears of a copy on the Mac at once, but
+  gets it only when it pastes).
 - `SpiceRenderer`: `DisplayRenderer` implements `DisplaySink`, `ImageStore` decodes and caches images,
   `VideoDecoder` wraps VideoToolbox, `Rasterizer` makes the coverage of lines, text and masks.
 - `Benchmark`: command line tool, not part of the application.
@@ -74,6 +78,12 @@ Path of a video: `VideoDecoder` turns each frame into NV12 textures without copi
 draws them on the surface. Frames are shown at once; `StreamReporter` tells the server how late they
 are, so that it adapts the quality. A stream that cannot be decoded throws `UnplayableVideo`: the
 server is told, and the session goes on.
+
+Monitors: a graphics card of the guest is a display channel with its own `DisplayRenderer`, and one
+card can show several monitors on one surface. `SessionModel` gives them numbers, and each number
+can have a window. The place of a monitor on the surface is not its place on the desktop, so mouse
+positions are relative to the monitor and carry its number. `SessionModel` asks the guest for one
+monitor for each window, of the size of the window.
 
 Rules worth knowing:
 
@@ -98,4 +108,6 @@ Rules worth knowing:
 - User-facing text is English in the code and translated to Italian in `Localizable.xcstrings`.
 - Errors shown to the user go through `ErrorText`: what happened, then what to do.
 - `Info.plist` holds only what the build settings cannot express.
+- Never test with the general pasteboard: it is the one of who runs the tests. Start the app with
+  `-sharesClipboard NO`.
 - `.vv` files contain credentials: never commit or log them.
