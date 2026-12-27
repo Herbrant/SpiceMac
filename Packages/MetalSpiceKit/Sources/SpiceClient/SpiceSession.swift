@@ -28,18 +28,23 @@ public final class SpiceSession: Sendable {
     private static let log = Logger(subsystem: "MetalSpice", category: "session")
     /// Decoded images the server may ask to reuse: 128 MB.
     private static let imageCachePixels: Int64 = 32 << 20
-    private static let dictionaryPixels: Int32 = 4 << 20
+    /// The best first. The others need a decoder that macOS does not have.
+    private static let videoCodecs: [VideoCodec] = [.h265, .h264, .motionJPEG]
 
     public let input = InputSender()
     public let events: AsyncStream<SessionEvent>
 
     private let info: ConnectionInfo
     private let display: any DisplaySink
+    private let compression: ImageCompression?
+    private let clock = MultimediaClock()
     private let emit: AsyncStream<SessionEvent>.Continuation
 
-    public init(info: ConnectionInfo, display: any DisplaySink) {
+    /// `compression` is what to ask for the images; nil leaves the choice to the server.
+    public init(info: ConnectionInfo, display: any DisplaySink, compression: ImageCompression? = .lz) {
         self.info = info
         self.display = display
+        self.compression = compression
         (events, emit) = AsyncStream.makeStream()
     }
 
@@ -87,7 +92,10 @@ public final class SpiceSession: Sendable {
                 let supported = MouseMode(rawValue: UInt16(truncatingIfNeeded: try reader.read(UInt32.self)))
                 let current = MouseMode(rawValue: UInt16(truncatingIfNeeded: try reader.read(UInt32.self)))
                 updateMouseMode(link, supported: supported, current: current)
+                _ = try reader.bytes(8) // State of the guest agent.
+                clock.set(try reader.read())
                 link.send(ClientMessage.Main.attachChannels)
+            case .multiMediaTime: clock.set(try reader.read())
             case .mouseMode:
                 let supported = MouseMode(rawValue: try reader.read())
                 let current = MouseMode(rawValue: try reader.read())
@@ -130,10 +138,10 @@ public final class SpiceSession: Sendable {
                 type, id: id, connectionID: list.connectionID, capabilities: capabilities, info: info)
         }
         // At the same time: each one costs several round trips.
-        async let displayLink = open(.display, [
-            DisplayCapability.sizedStream.rawValue, DisplayCapability.monitorsConfig.rawValue,
-            DisplayCapability.multiCodec.rawValue, DisplayCapability.codecMJPEG.rawValue,
-        ])
+        async let displayLink = open(.display, ([
+            .sizedStream, .monitorsConfig, .streamReport, .lz4Compression, .multiCodec, .codecMJPEG, .codecH264,
+            .codecH265,
+        ] as [DisplayCapability]).map(\.rawValue))
         async let inputsLink = open(.inputs)
         async let cursorLink = open(.cursor)
         let links = try await (display: displayLink, inputs: inputsLink, cursor: cursorLink)
@@ -153,15 +161,43 @@ public final class SpiceSession: Sendable {
             $0.write(UInt8(1))
             $0.write(Self.imageCachePixels)
             $0.write(UInt8(1))
-            $0.write(Self.dictionaryPixels)
+            $0.write(Int32(Image.dictionaryPixels))
         }
-        if link.serverCapabilities.contains(.preferredCompression) {
-            link.send(ClientMessage.Display.preferredCompression) { $0.write(ImageCompression.lz.rawValue) }
-        } else {
-            Self.log.notice("the server does not let the client choose the image compression")
+        let supported = link.serverCapabilities
+        if let compression, supported.contains(.preferredCompression) {
+            link.send(ClientMessage.Display.preferredCompression) { $0.write(compression.rawValue) }
+        }
+        if supported.contains(.preferredVideoCodec) {
+            link.send(ClientMessage.Display.preferredVideoCodecs) {
+                $0.write(UInt8(Self.videoCodecs.count))
+                for codec in Self.videoCodecs { $0.write(codec.rawValue) }
+            }
+        }
+        var reporter = StreamReporter()
+        func send(_ report: StreamReport) {
+            guard supported.contains(.streamReport) else { return }
+            link.send(ClientMessage.Display.streamReport) { report.write(to: &$0) }
         }
         try await link.run { message in
-            if let message = try DisplayMessage(message) { try display.handle(message) }
+            guard let message = try DisplayMessage(message) else { return }
+            do {
+                try display.handle(message)
+            } catch let error as UnplayableVideo {
+                Self.log.warning("the video of stream \(error.streamID) cannot be played")
+                reporter.stop(error.streamID)
+                send(.unplayable(error.streamID))
+                return
+            }
+            switch message {
+            case .streamReport(let request): reporter.start(request)
+            case .streamData(let id, let time, _, _):
+                if let report = reporter.frame(of: id, time: time, margin: clock.remaining(until: time)) {
+                    send(report)
+                }
+            case .streamDestroy(let id): reporter.stop(id)
+            case .streamDestroyAll: reporter.stopAll()
+            default: break
+            }
         } endOfBatch: {
             display.flush()
         }
