@@ -1,10 +1,12 @@
 import Foundation
+import AppKit
+import SpiceClient
 import SpiceProtocol
 import SpiceRenderer
 
 /// Parts of the client that a recording does not show.
 enum Micro {
-    static func measure() throws -> [String: Double] {
+    @MainActor static func measure() throws -> [String: Double] {
         // The first renderer of a process also pays for loading Metal.
         let start = Clock.wall
         let first = try time { _ = try DisplayRenderer { _ in } }
@@ -34,7 +36,25 @@ enum Micro {
                 precondition(found == count)
             } * 1000
         }
+        try measureClipboard(&values)
         return values
+    }
+
+    /// 10 MB of text copied from a side to the other, with a pasteboard that nobody else sees.
+    @MainActor private static func measureClipboard(_ values: inout [String: Double]) throws {
+        let line = "A line of a log, with some accents: perché, così, più.\n"
+        let unix = Data(String(repeating: line, count: (10 << 20) / line.utf8.count).utf8)
+        let windows = LineEndings.windows(unix)
+        values["text_to_windows_ms"] = best(of: 5) { precondition(LineEndings.windows(unix).count == windows.count) } * 1000
+        values["text_to_unix_ms"] = best(of: 5) { precondition(LineEndings.unix(windows).count == unix.count) } * 1000
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        let sharing = ClipboardSharing(agent: GuestAgent(), pasteboard: pasteboard)
+        values["text_received_ms"] = best(of: 5) {
+            sharing.handle(.clipboardOffered([.text]))
+            sharing.handle(.clipboardReceived(.text, unix))
+        } * 1000
+        precondition(pasteboard.data(forType: .string) == unix)
     }
 
     private static func time(_ work: () throws -> Void) rethrows -> Double {

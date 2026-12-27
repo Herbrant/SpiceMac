@@ -57,7 +57,7 @@ public final class GuestAgent: Sendable {
         AgentMessageAssembler(maximumSize: maximumClipboardSize + 64)
     }
 
-    init() {}
+    package init() {}
 
     // MARK: Requests
 
@@ -188,8 +188,8 @@ public final class GuestAgent: Sendable {
 }
 
 /// Text goes with the line endings of the system that reads it.
-enum LineEndings {
-    static func windows(_ text: Data) -> Data {
+package enum LineEndings {
+    package static func windows(_ text: Data) -> Data {
         var result = Data(capacity: text.count + text.count / 32)
         var previous: UInt8 = 0
         for byte in text {
@@ -200,7 +200,7 @@ enum LineEndings {
         return result
     }
 
-    static func unix(_ text: Data) -> Data {
+    package static func unix(_ text: Data) -> Data {
         guard text.contains(0x0D) else { return text }
         var result = Data(capacity: text.count)
         var pending = false
