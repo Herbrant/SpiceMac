@@ -49,10 +49,15 @@ final class SessionModel: Identifiable {
     /// What the agent in the guest can do, nil without one.
     private(set) var agentFeatures: GuestAgent.Features?
     private(set) var unsupportedFeatures: [String] = []
+    /// How many USB devices the guest can have.
+    private(set) var usbPorts = 0
+    /// Why the last USB device could not be connected.
+    var usbError: String?
     /// The window that has locked the pointer, in server mouse mode.
     var capturingScreen: Int?
 
     @ObservationIgnored private(set) var input: InputSender?
+    @ObservationIgnored private(set) var usb: USBRedirection?
     @ObservationIgnored private var renderers: [UInt8: DisplayRenderer] = [:]
     @ObservationIgnored private var monitors: [UInt8: [UInt32: Rect]] = [:]
     @ObservationIgnored private var pointers: [UInt8: PointerState] = [:]
@@ -85,6 +90,8 @@ final class SessionModel: Identifiable {
         state = .connecting
         mouseMode = .server
         unsupportedFeatures = []
+        usbPorts = 0
+        usbError = nil
         capturingScreen = nil
         pointers = [:]
         renderers = [:]
@@ -101,6 +108,7 @@ final class SessionModel: Identifiable {
             return renderer
         }
         input = session.input
+        usb = session.usb
         agent = session.agent
         clipboard = ClipboardSharing(agent: session.agent)
         clipboard?.isEnabled = UserDefaults.standard.sharesClipboard
@@ -166,6 +174,7 @@ final class SessionModel: Identifiable {
             pointers[channel] = pointer
             for (number, screen) in screens where screen.channel == channel { view(number)?.pointerChanged() }
         case .keyboardLocks: break
+        case .usbPorts(let count): usbPorts = count
         case .agent(let event):
             clipboard?.handle(event)
             switch event {

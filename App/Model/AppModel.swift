@@ -5,6 +5,7 @@ import SpiceProtocol
 @Observable
 final class AppModel {
     let store = ConnectionStore()
+    let usb = USBModel()
     private(set) var sessions: [SessionModel.ID: SessionModel] = [:]
     /// The session whose window must be opened, watched by the app scene.
     var sessionToOpen: SessionModel.ID?

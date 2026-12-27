@@ -1,6 +1,26 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "%@ (connecting…)": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (connessione…)"
+          }
+        }
+      }
+    },
+    "%@ (in use by another virtual machine)": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (in uso in un’altra macchina virtuale)"
+          }
+        }
+      }
+    },
     "%@ cannot be reached: %@": {
       "localizations": {
         "it": {
@@ -71,12 +91,42 @@
         }
       }
     },
+    "Another program is using this device. Quit it, then try again.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un altro programma sta usando questo dispositivo. Chiudilo, poi riprova."
+          }
+        }
+      }
+    },
     "Asked when needed": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
             "value": "Richiesta quando serve"
+          }
+        }
+      }
+    },
+    "Audio and video devices are not supported": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I dispositivi audio e video non sono supportati"
+          }
+        }
+      }
+    },
+    "Audio and video devices are not supported.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I dispositivi audio e video non sono supportati."
           }
         }
       }
@@ -107,6 +157,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Impossibile connettersi"
+          }
+        }
+      }
+    },
+    "Cannot Connect the USB Device": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile collegare il dispositivo USB"
           }
         }
       }
@@ -311,6 +371,16 @@
         }
       }
     },
+    "macOS does not allow MetalSpice to take this device.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS non permette a MetalSpice di prendere questo dispositivo."
+          }
+        }
+      }
+    },
     "macOS does not allow MetalSpice to use the local network. Allow it in System Settings, under Privacy & Security.": {
       "localizations": {
         "it": {
@@ -387,6 +457,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nessuna connessione"
+          }
+        }
+      }
+    },
+    "No USB devices are connected to this Mac": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessun dispositivo USB è collegato a questo Mac"
           }
         }
       }
@@ -591,6 +671,26 @@
         }
       }
     },
+    "The device does not work as expected. Unplug it, then try again.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il dispositivo non funziona come previsto. Scollegalo dal Mac, poi riprova."
+          }
+        }
+      }
+    },
+    "The device is no longer connected to this Mac.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il dispositivo non è più collegato a questo Mac."
+          }
+        }
+      }
+    },
     "The identity of %@ is not known, or has changed. Connect once with “ssh %@” in Terminal to check it.": {
       "localizations": {
         "it": {
@@ -771,6 +871,16 @@
         }
       }
     },
+    "The USB helper of MetalSpice is not running, or was started for another copy of the application. See “USB devices” in the README.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’helper USB di MetalSpice non è in esecuzione, o è stato avviato per un’altra copia dell’applicazione. Vedi “USB devices” nel README."
+          }
+        }
+      }
+    },
     "The value of “%@” is not valid.": {
       "localizations": {
         "it": {
@@ -781,12 +891,42 @@
         }
       }
     },
+    "The virtual machine does not answer. Try again when it has started.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La macchina virtuale non risponde. Riprova quando si è avviata."
+          }
+        }
+      }
+    },
+    "The virtual machine has no free USB port. Disconnect another device first.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La macchina virtuale non ha porte USB libere. Scollega prima un altro dispositivo."
+          }
+        }
+      }
+    },
     "The virtual machine moved to another host. Connect again.": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
             "value": "La macchina virtuale è stata spostata su un altro host. Connettiti di nuovo."
+          }
+        }
+      }
+    },
+    "The virtual machine refused this device. Its USB controller may be too old for it.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La macchina virtuale ha rifiutato questo dispositivo. Il suo controller USB potrebbe essere troppo vecchio."
           }
         }
       }
@@ -837,6 +977,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Questo Mac non ha una GPU che supporta Metal."
+          }
+        }
+      }
+    },
+    "This virtual machine has no USB redirection device": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa macchina virtuale non ha un dispositivo di reindirizzamento USB"
+          }
+        }
+      }
+    },
+    "USB device %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dispositivo USB %@"
+          }
+        }
+      }
+    },
+    "USB Devices": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dispositivi USB"
           }
         }
       }
@@ -897,6 +1067,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tasto Windows"
+          }
+        }
+      }
+    },
+    "“%@” is in use. Close its files, then try again.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” è in uso. Chiudi i suoi file, poi riprova."
           }
         }
       }

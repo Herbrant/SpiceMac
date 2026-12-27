@@ -26,6 +26,7 @@ struct OpenCommands: View {
 
 /// Menu of the front virtual machine.
 struct SessionCommands: Commands {
+    let usb: USBModel
     @FocusedValue(SessionModel.self) private var session
     @Environment(\.openWindow) private var openWindow
 
@@ -43,6 +44,9 @@ struct SessionCommands: Commands {
                     }
                 }
                 .disabled(session?.otherScreens.isEmpty != false)
+                Menu("USB Devices") {
+                    if let session { USBMenu(session: session, usb: usb) }
+                }
                 Divider()
                 Button("Disconnect") { session?.disconnect() }
             }

@@ -17,12 +17,23 @@ struct SessionView: View {
             .navigationTitle(number == 0 ? session.title : String(localized: "\(session.title), Display \(number + 1)"))
             .toolbar { toolbar }
             .focusedSceneValue(session)
+            .alert("Cannot Connect the USB Device", isPresented: hasUSBError, presenting: session.usbError) { _ in
+            } message: {
+                Text($0)
+            }
+            .onChange(of: session.usbPorts > 0, initial: true) { _, hasPorts in
+                if hasPorts { model.usb.watch() }
+            }
             .onChange(of: session.openScreens) { _, open in
                 if !open.contains(number) { dismiss() }
             }
             .onDisappear {
                 if number == 0 { model.close(session.id) } else { session.closeScreen(number) }
             }
+    }
+
+    private var hasUSBError: Binding<Bool> {
+        Binding { number == 0 && session.usbError != nil } set: { if !$0 { session.usbError = nil } }
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
@@ -37,6 +48,11 @@ struct SessionView: View {
             .help("Full Screen")
         }
         .hidden(session.state != .connected)
+        ToolbarItem {
+            Menu("USB Devices", systemImage: "cable.connector") { USBMenu(session: session, usb: model.usb) }
+                .help("USB Devices")
+        }
+        .hidden(session.state != .connected || session.usbPorts == 0)
         ToolbarSpacer(.fixed)
         ToolbarItem {
             Button("Disconnect", systemImage: "xmark") { session.disconnect() }

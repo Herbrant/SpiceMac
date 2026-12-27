@@ -15,7 +15,7 @@ struct MetalSpiceApp: App {
         .defaultSize(width: 520, height: 440)
         .commands {
             CommandGroup(replacing: .newItem) { OpenCommands(model: model) }
-            SessionCommands()
+            SessionCommands(usb: model.usb)
         }
         .onChange(of: model.sessionToOpen, initial: true) { _, id in
             guard let id else { return }
