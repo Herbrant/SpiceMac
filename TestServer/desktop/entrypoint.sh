@@ -31,6 +31,8 @@ exec qemu-system-x86_64 \
     -device qemu-xhci -device usb-tablet -device virtio-serial-pci \
     -chardev spicevmc,id=agent,name=vdagent \
     -device virtserialport,chardev=agent,name=com.redhat.spice.0 \
+    -chardev spicevmc,id=usb0,name=usbredir -device usb-redir,chardev=usb0 \
+    -chardev spicevmc,id=usb1,name=usbredir -device usb-redir,chardev=usb1 \
     -serial stdio -serial tcp:0.0.0.0:5941,server=on,wait=off \
     -object secret,id=ticket,data=metalspice ${QEMU_OPTIONS:-} \
     -spice port=5940,tls-port=5943,addr=0.0.0.0,x509-dir=/pki,password-secret=ticket

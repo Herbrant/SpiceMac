@@ -120,7 +120,7 @@ final class ChannelLink: Sendable {
     /// Receives until the connection ends, which always throws. `handle` gets the messages of the
     /// channel, `endOfBatch` runs when all the data received so far has been handled.
     func run(
-        handle: (Message) throws -> Void, endOfBatch: () throws -> Void = {}
+        isolation: isolated (any Actor)? = #isolation, handle: (Message) throws -> Void, endOfBatch: () throws -> Void = {}
     ) async throws {
         var framer = MessageFramer(miniHeader: miniHeader)
         var ackWindow: UInt32 = 0

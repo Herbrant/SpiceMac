@@ -8,7 +8,7 @@ I
 chmod +x /session.sh /monitors.sh
 mkdir -p /etc/X11/xorg.conf.d
 mv /xorg.conf /etc/X11/xorg.conf.d/10-test.conf
-printf 'qxl\nvirtio-gpu\nvirtio_console\nuinput\nusbhid\nxhci_pci\nuhci_hcd\n' >> /etc/modules
+printf 'qxl\nvirtio-gpu\nvirtio_console\nuinput\nusbhid\nxhci_pci\nuhci_hcd\nusb_storage\nsd_mod\n' >> /etc/modules
 printf 'guest\n' > /etc/hostname
 for service in devfs dmesg udev udev-trigger; do rc-update add $service sysinit; done
 for service in modules hostname sysctl bootmisc syslog; do rc-update add $service boot; done

@@ -23,6 +23,8 @@ public enum SessionEvent: Sendable {
     case pointer(PointerState, channel: UInt8)
     case keyboardLocks(KeyboardLocks)
     case agent(GuestAgent.Event)
+    /// How many USB devices the guest can have at the same time.
+    case usbPorts(Int)
 }
 
 /// A connection to a virtual machine. Create a new one to reconnect.
@@ -34,9 +36,11 @@ public final class SpiceSession: Sendable {
     private static let videoCodecs: [VideoCodec] = [.h265, .h264, .motionJPEG]
     /// Graphics cards of a guest: more than anyone has, few enough to open them all.
     private static let maximumDisplays = 16
+    private static let maximumUSBPorts = 16
 
     public let input = InputSender()
     public let agent = GuestAgent()
+    public let usb = USBRedirection()
     public let events: AsyncStream<SessionEvent>
 
     private let info: ConnectionInfo
@@ -209,18 +213,43 @@ public final class SpiceSession: Sendable {
         }
         emit.yield(.connected)
 
-        try await withThrowingTaskGroup(of: Void.self) { group in
+        // Each task tells whether the session needs it.
+        try await withThrowingTaskGroup(of: Bool.self) { group in
             for link in links {
                 switch link.type {
                 case .display:
                     guard let display = displays[link.id] else { continue }
-                    group.addTask { try await self.runDisplay(link, display) }
-                case .cursor: group.addTask { try await self.runCursor(link) }
-                default: group.addTask { try await self.runInputs(link) }
+                    group.addTask { try await self.runDisplay(link, display); return true }
+                case .cursor: group.addTask { try await self.runCursor(link); return true }
+                default: group.addTask { try await self.runInputs(link); return true }
                 }
             }
+            for id in (list.channels[.usbredir] ?? []).sorted().prefix(Self.maximumUSBPorts) {
+                group.addTask { await self.runUSB(id, list.connectionID, info); return false }
+            }
             defer { group.cancelAll() }
-            try await group.next()
+            while try await group.next() == false {}
+        }
+    }
+
+    /// Opened at the start even if no device is there: later the password can have expired.
+    private func runUSB(_ id: UInt8, _ connectionID: UInt32, _ info: ConnectionInfo) async {
+        do {
+            let link = try await ChannelLink.open(.usbredir, id: id, connectionID: connectionID, capabilities: [], info: info)
+            let port = USBPort(id: id) { data in
+                link.send(ClientMessage.USB.data) { $0.write(data) }
+            } close: {
+                link.close()
+            }
+            usb.add(port)
+            emit.yield(.usbPorts(usb.portCount))
+            defer {
+                usb.remove(port)
+                emit.yield(.usbPorts(usb.portCount))
+            }
+            try await port.run(link)
+        } catch {
+            if !Task.isCancelled { Self.log.error("USB port \(id): \(error)") }
         }
     }
 

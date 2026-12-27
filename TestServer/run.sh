@@ -9,8 +9,9 @@
 # The guest reads the tablet as a relative mouse, so its pointer does not follow the Mac's one
 # exactly. Trust the coordinates in the QEMU trace, not the picture.
 #
-# With `desktop`, a virtual machine with X11 and spice-vdagent, also behind an SSH server. It takes
-# commands on port 5941, one per line, and ends each answer with a line that holds only a dot:
+# With `desktop`, a virtual machine with X11, spice-vdagent and two USB redirection devices, also
+# behind an SSH server. It takes commands on port 5941, one per line, and ends each answer with a line
+# that holds only a dot:
 #     printf 'xrandr\n' | nc -w 5 127.0.0.1 5941
 #
 # With `video`, a server that draws a video and sends it with the first of the codecs that the
