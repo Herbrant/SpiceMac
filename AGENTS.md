@@ -17,6 +17,8 @@ Run `git config core.hooksPath .githooks` once per clone.
   agent, no "Generated with". The only author is the one in the git configuration.
 - Small, coherent commits; each one builds and passes the tests.
 - Do not push, tag or create remotes unless asked.
+- There is no CI: before each push run `swift test`, the build of the application and
+  `scripts/check-localization.py` on the Mac.
 
 `.githooks/commit-msg` enforces the format and the attribution rule. Do not bypass it with
 `--no-verify`.
