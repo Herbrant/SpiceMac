@@ -8,7 +8,7 @@ RUN apk add --no-cache alpine-base linux-virt mkinitfs eudev dbus \
 COPY setup.sh session.sh monitors.sh xorg.conf /
 RUN sh /setup.sh
 
-FROM metalspice-test
+FROM spicemac-test
 RUN apt-get update && apt-get install -y --no-install-recommends openssh-server && rm -rf /var/lib/apt/lists/*
 COPY --from=guest /guest.img /guest-vmlinuz /guest-initramfs /
 COPY entrypoint.sh /entrypoint.sh

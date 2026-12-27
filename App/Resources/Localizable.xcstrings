@@ -41,12 +41,12 @@
         }
       }
     },
-    "%@ refused your SSH keys. MetalSpice cannot ask for a password: check that “ssh %@” works in Terminal without one.": {
+    "%@ refused your SSH keys. SpiceMac cannot ask for a password: check that “ssh %@” works in Terminal without one.": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ ha rifiutato le tue chiavi SSH. MetalSpice non può chiedere una password: verifica che “ssh %2$@” funzioni nel Terminale senza password."
+            "value": "%1$@ ha rifiutato le tue chiavi SSH. SpiceMac non può chiedere una password: verifica che “ssh %2$@” funzioni nel Terminale senza password."
           }
         }
       }
@@ -371,22 +371,22 @@
         }
       }
     },
-    "macOS does not allow MetalSpice to take this device.": {
+    "macOS does not allow SpiceMac to take this device.": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "macOS non permette a MetalSpice di prendere questo dispositivo."
+            "value": "macOS non permette a SpiceMac di prendere questo dispositivo."
           }
         }
       }
     },
-    "macOS does not allow MetalSpice to use the local network. Allow it in System Settings, under Privacy & Security.": {
+    "macOS does not allow SpiceMac to use the local network. Allow it in System Settings, under Privacy & Security.": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "macOS non consente a MetalSpice di usare la rete locale. Consentilo in Impostazioni di Sistema, sezione Privacy e sicurezza."
+            "value": "macOS non consente a SpiceMac di usare la rete locale. Consentilo in Impostazioni di Sistema, sezione Privacy e sicurezza."
           }
         }
       }
@@ -397,16 +397,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Adatta la risoluzione alla finestra"
-          }
-        }
-      }
-    },
-    "MetalSpice": {
-      "localizations": {
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "MetalSpice"
           }
         }
       }
@@ -617,6 +607,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Più nitida, ma con elementi piccoli se la macchina virtuale non ingrandisce l’interfaccia."
+          }
+        }
+      }
+    },
+    "SpiceMac": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SpiceMac"
           }
         }
       }
@@ -851,12 +851,12 @@
         }
       }
     },
-    "The server sent data that MetalSpice does not understand (%@).": {
+    "The server sent data that SpiceMac does not understand (%@).": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Il server ha inviato dati che MetalSpice non comprende (%@)."
+            "value": "Il server ha inviato dati che SpiceMac non comprende (%@)."
           }
         }
       }
@@ -871,12 +871,12 @@
         }
       }
     },
-    "The USB helper of MetalSpice is not running, or was started for another copy of the application. See “USB devices” in the README.": {
+    "The USB helper of SpiceMac is not running, or was started for another copy of the application. See “USB devices” in the README.": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "L’helper USB di MetalSpice non è in esecuzione, o è stato avviato per un’altra copia dell’applicazione. Vedi “USB devices” nel README."
+            "value": "L’helper USB di SpiceMac non è in esecuzione, o è stato avviato per un’altra copia dell’applicazione. Vedi “USB devices” nel README."
           }
         }
       }

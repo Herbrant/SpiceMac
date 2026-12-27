@@ -14,7 +14,7 @@ derived = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "build/DerivedData"
 sources = {path.stem for path in (ROOT / "App").rglob("*.swift")}
 
 used = set()
-for path in derived.glob("**/MetalSpice.build/**/*.stringsdata"):
+for path in derived.glob("**/SpiceMac.build/**/*.stringsdata"):
     if path.stem in sources:
         for entries in json.loads(path.read_text())["tables"].values():
             used.update(entry["key"] for entry in entries)

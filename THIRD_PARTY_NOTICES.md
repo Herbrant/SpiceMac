@@ -1,6 +1,6 @@
 # Third-party notices
 
-MetalSpice is licensed under the GNU General Public License, version 3 or later (see `LICENSE`).
+SpiceMac is licensed under the GNU General Public License, version 3 or later (see `LICENSE`).
 It includes code and definitions derived from the projects below.
 
 ## spice-common

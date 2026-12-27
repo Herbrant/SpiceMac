@@ -12,7 +12,7 @@ final class ConnectionStore {
     /// An unreadable library is never overwritten.
     @ObservationIgnored private var canSave = true
 
-    init(directory: URL = .applicationSupportDirectory.appending(path: "MetalSpice")) {
+    init(directory: URL = .applicationSupportDirectory.appending(path: "SpiceMac")) {
         file = directory.appending(path: "Connections.json")
         do {
             connections = try JSONDecoder().decode([SavedConnection].self, from: Data(contentsOf: file))

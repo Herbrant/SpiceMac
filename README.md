@@ -1,10 +1,10 @@
-# MetalSpice
+# SpiceMac
 
 A native SPICE client for macOS: see and control the virtual machines of Proxmox VE, libvirt and
 QEMU. The protocol is written in Swift, the display is drawn by the GPU with Metal, and nothing is
 bundled: no GTK, GLib or GStreamer.
 
-> MetalSpice is in early development.
+> SpiceMac is in early development.
 
 ## What works
 
@@ -52,7 +52,7 @@ disconnect it, close the window or quit.
 - Webcams, microphones and headsets do not work: their traffic cannot wait for the network.
 
 macOS lets only root take a device from its drivers, so a small helper does it. It accepts only
-MetalSpice, for the user in front of the Mac, and does nothing but move data to and from the device.
+SpiceMac, for the user in front of the Mac, and does nothing but move data to and from the device.
 There is no installer yet. After building the application, start the helper from Terminal:
 
 ```sh
@@ -69,11 +69,11 @@ It is gone when the Mac restarts.
 ## Build
 
 You need macOS 26 or later and Xcode 27 with the Metal toolchain
-(`xcodebuild -downloadComponent MetalToolchain`). Open `MetalSpice.xcodeproj` and run, or:
+(`xcodebuild -downloadComponent MetalToolchain`). Open `SpiceMac.xcodeproj` and run, or:
 
 ```sh
-xcodebuild -project MetalSpice.xcodeproj -scheme MetalSpice -derivedDataPath build/DerivedData build
-open build/DerivedData/Build/Products/Debug/MetalSpice.app
+xcodebuild -project SpiceMac.xcodeproj -scheme SpiceMac -derivedDataPath build/DerivedData build
+open build/DerivedData/Build/Products/Debug/SpiceMac.app
 ```
 
 `TestServer/run.sh` starts a small virtual machine in Docker to try it on. Open one of the files it

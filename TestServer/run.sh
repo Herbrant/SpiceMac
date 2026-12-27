@@ -18,9 +18,9 @@
 # client can play, e.g. run.sh video spice:mjpeg. The first build takes some minutes.
 set -eu
 cd "$(dirname "$0")"
-NAME=metalspice-test
-VIDEO=metalspice-video
-DESKTOP=metalspice-desktop
+NAME=spicemac-test
+VIDEO=spicemac-video
+DESKTOP=spicemac-desktop
 
 mkdir -p out
 case "${1:-}" in
@@ -32,7 +32,7 @@ desktop)
     docker rm -f "$DESKTOP" >/dev/null 2>&1 || true
     rm -rf out/ssh out/desktop*.vv
     mkdir -m 700 out/ssh
-    ssh-keygen -q -t ed25519 -N '' -C 'MetalSpice test' -f out/ssh/key
+    ssh-keygen -q -t ed25519 -N '' -C 'SpiceMac test' -f out/ssh/key
     docker build -q -t "$NAME" . >/dev/null
     docker build -q -t "$DESKTOP" desktop >/dev/null
     docker run -d --rm --name "$DESKTOP" -v "$PWD/out:/out" -e "SSH_KEY=$(cat out/ssh/key.pub)" \

@@ -3,7 +3,7 @@ import Security
 
 /// Passwords of the saved connections.
 enum Keychain {
-    private static let service = "io.github.herbrant.MetalSpice"
+    private static let service = "io.github.herbrant.SpiceMac"
 
     private static func query(_ id: UUID) -> [CFString: Any] {
         [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: id.uuidString]
@@ -27,7 +27,7 @@ enum Keychain {
             return status == errSecSuccess || status == errSecItemNotFound
         }
         let values: [CFString: Any] = [
-            kSecValueData: Data(password.utf8), kSecAttrLabel: "MetalSpice: \(name)",
+            kSecValueData: Data(password.utf8), kSecAttrLabel: "SpiceMac: \(name)",
         ]
         let status = SecItemUpdate(query(id) as CFDictionary, values as CFDictionary)
         guard status == errSecItemNotFound else { return status == errSecSuccess }

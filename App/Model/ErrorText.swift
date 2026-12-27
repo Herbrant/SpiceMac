@@ -12,7 +12,7 @@ enum ErrorText {
         case let error as TransportError: transport(error, info: info)
         case let error as SessionError: session(error)
         case let error as MalformedData:
-            String(localized: "The server sent data that MetalSpice does not understand (\(error.description)).")
+            String(localized: "The server sent data that SpiceMac does not understand (\(error.description)).")
         case let error as ConnectionInfo.ParseError: parse(error)
         case RendererError.noGPU: String(localized: "This Mac has no GPU that supports Metal.")
         case RendererError.outOfMemory: String(localized: "There is not enough memory for the display.")
@@ -32,7 +32,7 @@ enum ErrorText {
             }
         case .timedOut: String(localized: "The server did not answer in time.")
         case .localNetworkDenied:
-            String(localized: "macOS does not allow MetalSpice to use the local network. Allow it in System Settings, under Privacy & Security.")
+            String(localized: "macOS does not allow SpiceMac to use the local network. Allow it in System Settings, under Privacy & Security.")
         case .proxyRefused(401), .proxyRefused(403):
             String(localized: "The access ticket has expired. Download the connection file again.")
         case .proxyRefused(let status):
@@ -49,7 +49,7 @@ enum ErrorText {
     private static func ssh(_ error: SSHError, server: String) -> String {
         switch error {
         case .accessDenied:
-            String(localized: "\(server) refused your SSH keys. MetalSpice cannot ask for a password: check that “ssh \(server)” works in Terminal without one.")
+            String(localized: "\(server) refused your SSH keys. SpiceMac cannot ask for a password: check that “ssh \(server)” works in Terminal without one.")
         case .unknownHost:
             String(localized: "The identity of \(server) is not known, or has changed. Connect once with “ssh \(server)” in Terminal to check it.")
         case .failed(let reason): String(localized: "The SSH connection to \(server) failed: \(reason)")
@@ -75,9 +75,9 @@ enum ErrorText {
     private static func usb(_ error: USBError) -> String {
         switch error {
         case .noHelper:
-            String(localized: "The USB helper of MetalSpice is not running, or was started for another copy of the application. See “USB devices” in the README.")
+            String(localized: "The USB helper of SpiceMac is not running, or was started for another copy of the application. See “USB devices” in the README.")
         case .inUse: String(localized: "Another program is using this device. Quit it, then try again.")
-        case .notPermitted: String(localized: "macOS does not allow MetalSpice to take this device.")
+        case .notPermitted: String(localized: "macOS does not allow SpiceMac to take this device.")
         case .notFound: String(localized: "The device is no longer connected to this Mac.")
         case .cancelled, .stalled, .timedOut, .overrun, .invalid, .failed:
             String(localized: "The device does not work as expected. Unplug it, then try again.")

@@ -1,15 +1,15 @@
 #!/bin/sh
 # Development only: starts the USB helper, which takes devices from macOS and must run as root.
-# Usage: scripts/usb-helper.sh start [MetalSpice.app] | stop
+# Usage: scripts/usb-helper.sh start [SpiceMac.app] | stop
 #
 # It asks for the administrator password. The helper obeys only to the given copy of the application
 # (by default the Debug build), so run this again after each build of the application. It is gone
 # after a restart of the Mac.
 set -eu
 cd "$(dirname "$0")/.."
-LABEL=io.github.herbrant.MetalSpice.usb
+LABEL=io.github.herbrant.SpiceMac.usb
 # Only root can write here: nobody else can replace what runs as root.
-FOLDER="/Library/Application Support/MetalSpice"
+FOLDER="/Library/Application Support/SpiceMac"
 
 stop() {
     sudo launchctl bootout "system/$LABEL" 2>/dev/null || true
@@ -27,11 +27,11 @@ stop) stop; exit 0 ;;
 *) sed -n '2,8s/^# \{0,1\}//p' "$0" >&2; exit 64 ;;
 esac
 
-app=${2:-build/DerivedData/Build/Products/Debug/MetalSpice.app}
+app=${2:-build/DerivedData/Build/Products/Debug/SpiceMac.app}
 hash=$(codesign -dvvv "$app" 2>&1 | sed -n 's/^CDHash=//p')
 [ -n "$hash" ] || { echo "$app is not there, or is not signed: build the application first." >&2; exit 1; }
-swift build --package-path Packages/MetalSpiceKit -c release --product USBHelper
-helper=$(swift build --package-path Packages/MetalSpiceKit -c release --show-bin-path)/USBHelper
+swift build --package-path Packages/SpiceMacKit -c release --product USBHelper
+helper=$(swift build --package-path Packages/SpiceMacKit -c release --show-bin-path)/USBHelper
 
 plist=$(mktemp)
 trap 'rm -f "$plist"' EXIT

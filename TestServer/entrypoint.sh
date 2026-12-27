@@ -2,9 +2,9 @@
 # Starts QEMU and the proxy, and writes the matching .vv files to /out.
 set -eu
 
-PASSWORD=${SPICE_PASSWORD:-metalspice}
-SUBJECT_ORG='MetalSpice Test'
-SUBJECT_CN='spice.metalspice.test'
+PASSWORD=${SPICE_PASSWORD:-spicemac}
+SUBJECT_ORG='SpiceMac Test'
+SUBJECT_CN='spice.spicemac.test'
 PKI=/pki
 
 mkdir -p "$PKI" /out
@@ -50,7 +50,7 @@ echo "SPICE test server: plain 5930, TLS 5931, proxy 3128"
 # TABLET and QEMU_OPTIONS are lists.
 # shellcheck disable=SC2086
 exec qemu-system-x86_64 \
-    -machine pc -accel tcg,thread=multi -m 512 -name metalspice-test \
+    -machine pc -accel tcg,thread=multi -m 512 -name spicemac-test \
     -cdrom /guest.iso -boot d -display none -monitor none -serial none \
     -vga qxl $TABLET -nic none \
     -object "secret,id=ticket,data=$PASSWORD" \

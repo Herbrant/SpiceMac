@@ -6,7 +6,7 @@ machines.
 ## How to measure
 
 ```sh
-cd Packages/MetalSpiceKit
+cd Packages/SpiceMacKit
 swift build -c release --product Benchmark
 B=.build/out/Products/Release/Benchmark
 
@@ -18,7 +18,7 @@ $B picture /tmp/session.rec /tmp/session.png
 A recording holds the messages of the display channel, so a replay needs neither network nor
 server. It also holds everything that was on the screen: never commit one.
 
-The renderer marks its work with signposts (subsystem `MetalSpice`: `decode`, `video frame`,
+The renderer marks its work with signposts (subsystem `SpiceMac`: `decode`, `video frame`,
 `commit`). To see them in Instruments:
 
 ```sh

@@ -2,7 +2,7 @@
 
 This file provides guidance to AI coding agents when working with code in this repository.
 
-MetalSpice is a native SPICE client for macOS: the protocol is written in Swift, the display is
+SpiceMac is a native SPICE client for macOS: the protocol is written in Swift, the display is
 drawn with Metal, the interface is SwiftUI. Minimum system: macOS 26.
 
 ## Git
@@ -25,10 +25,10 @@ Run `git config core.hooksPath .githooks` once per clone.
 
 ```sh
 xcodebuild -downloadComponent MetalToolchain     # once: Xcode does not include it
-xcodebuild -project MetalSpice.xcodeproj -scheme MetalSpice -derivedDataPath build/DerivedData build
+xcodebuild -project SpiceMac.xcodeproj -scheme SpiceMac -derivedDataPath build/DerivedData build
 scripts/check-localization.py                    # after a Debug build: missing or unused strings
 
-cd Packages/MetalSpiceKit
+cd Packages/SpiceMacKit
 swift test                                       # everything
 swift test --filter LZDecoderTests               # one suite
 MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1 swift test --filter SpiceRendererTests
@@ -38,7 +38,7 @@ TestServer/run.sh video ['spice:mjpeg']           # SPICE server that plays a vi
 TestServer/run.sh desktop                        # guest with X11 and spice-vdagent, behind SSH too
 TestServer/run.sh stop                           # all of them
 scripts/usb-helper.sh start                      # USB helper for the Debug build, asks for the password
-METALSPICE_SNAPSHOT=/tmp/guest.png swift test --filter drawsTheGuest   # look at the picture
+SPICEMAC_SNAPSHOT=/tmp/guest.png swift test --filter drawsTheGuest   # look at the picture
 ```
 
 `ServerTests` needs the Docker server and is skipped without it. The guest waits a minute at its
@@ -55,7 +55,7 @@ C code of spice-common. The flaws of that code are left out of the cases: see `d
 ## Architecture
 
 `App/` is the SwiftUI application (main actor by default). Everything else is in the local package
-`Packages/MetalSpiceKit`, without external dependencies:
+`Packages/SpiceMacKit`, without external dependencies:
 
 - `SpiceProtocol`: messages, capabilities, image decoders, `.vv` and `spice://` parsing. No UI, no
   Metal, no network.

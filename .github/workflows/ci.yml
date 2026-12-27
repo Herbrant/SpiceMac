@@ -24,10 +24,10 @@ jobs:
           xcodebuild -version
           xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
       - name: Test the package
-        run: swift test --package-path Packages/MetalSpiceKit
+        run: swift test --package-path Packages/SpiceMacKit
       - name: Build the app
         run: >
-          xcodebuild -project MetalSpice.xcodeproj -scheme MetalSpice
+          xcodebuild -project SpiceMac.xcodeproj -scheme SpiceMac
           -derivedDataPath build/DerivedData build
       - name: Check the translations
         run: scripts/check-localization.py

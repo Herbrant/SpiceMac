@@ -6,13 +6,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "MetalSpice connects to virtual machines on your network."
+            "value": "SpiceMac connects to virtual machines on your network."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "MetalSpice si connette alle macchine virtuali sulla tua rete."
+            "value": "SpiceMac si connette alle macchine virtuali sulla tua rete."
           }
         }
       }
