@@ -83,6 +83,9 @@ final class DisplayView: NSView {
         }
         center.addObserver(self, selector: #selector(focusLost), name: NSWindow.didResignKeyNotification, object: window)
         center.addObserver(self, selector: #selector(focusGained), name: NSWindow.didBecomeKeyNotification, object: window)
+        // What changed while the window was covered.
+        center.addObserver(
+            self, selector: #selector(resumeFrames), name: NSWindow.didChangeOcclusionStateNotification, object: window)
         let link = CAMetalDisplayLink(metalLayer: metalLayer)
         link.delegate = self
         link.preferredFrameLatency = 1
@@ -133,11 +136,18 @@ final class DisplayView: NSView {
     }
 
     /// Asks for the current picture at the next refresh. The display link runs only while there is
-    /// something to show.
+    /// something to show, and somebody who can see it.
     func setNeedsFrame() {
         needsFrame = true
-        displayLink?.isPaused = false
+        resumeFrames()
     }
+
+    @objc private func resumeFrames() {
+        if needsFrame, isSeen { displayLink?.isPaused = false }
+    }
+
+    /// Some part of the window is on the screen.
+    private var isSeen: Bool { window?.occlusionState.contains(.visible) == true }
 
     func guestResized() {
         updateGeometry()
@@ -420,7 +430,7 @@ private struct PointerLook: Equatable {
 
 extension DisplayView: @MainActor CAMetalDisplayLinkDelegate {
     func metalDisplayLink(_ link: CAMetalDisplayLink, needsUpdate update: CAMetalDisplayLink.Update) {
-        guard needsFrame else {
+        guard needsFrame, isSeen else {
             link.isPaused = true
             return
         }
