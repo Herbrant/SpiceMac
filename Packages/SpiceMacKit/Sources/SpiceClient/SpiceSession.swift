@@ -297,6 +297,7 @@ public final class SpiceSession: Sendable {
             guard supported.contains(.streamReport) else { return }
             link.send(ClientMessage.Display.streamReport) { report.write(to: &$0) }
         }
+        defer { display.end() }
         try await link.run { message in
             record?(message)
             guard let message = try DisplayMessage(message) else { return }

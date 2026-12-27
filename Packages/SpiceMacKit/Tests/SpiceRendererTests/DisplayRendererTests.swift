@@ -208,6 +208,21 @@ struct DisplayRendererTests {
         #expect(pictures[0] == pictures[1])
     }
 
+    /// The window shows the last picture after the end of the session, but nothing else stays.
+    @Test func endKeepsOnlyThePicture() async throws {
+        let icon = Self.image(8, 8, id: 9, cache: true, Self.gradient)
+        try renderer.handle(.surfaceCreate(id: 5, width: 8, height: 8, primary: false))
+        try renderer.handle(.copy(ImageCopy(base: Self.base(Self.whole), image: icon, source: Self.whole)))
+        renderer.flush()
+        // Half of a batch.
+        try renderer.handle(.fill(Self.base(Self.whole), .solid(Self.red), .brush, nil))
+        renderer.end()
+        try await expect(Self.gradient)
+        #expect(renderer.memoryUse.kept == 0)
+        #expect(renderer.memoryUse.allocated == 0)
+        #expect(renderer.screens == [0: Self.whole])
+    }
+
     @Test func invisibleImagesAreKept() async throws {
         try renderer.handle(.alphaBlend(
             Self.base(Self.whole), Self.image(8, 8, id: 9, cache: true, Self.gradient), source: Self.whole, alpha: 0,

@@ -137,6 +137,7 @@ struct Replay {
 
     /// When the session has ended, but its last picture is still on screen.
     private static func footprintAfterEnd(of renderer: DisplayRenderer) async throws -> Double {
+        renderer.end()
         try await Task.sleep(for: .milliseconds(300))
         defer { withExtendedLifetime(renderer) {} }
         return Double(Resources.now.footprint)

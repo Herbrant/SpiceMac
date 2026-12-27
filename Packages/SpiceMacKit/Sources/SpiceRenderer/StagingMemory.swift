@@ -27,6 +27,8 @@ final class MemoryBlock: Sendable {
             var allocated = 0
             var lastUse = DispatchTime.now()
             var isWatching = false
+            /// Nothing will use the memory again.
+            var hasEnded = false
 
             /// Gives back the largest blocks first.
             mutating func trim(to limit: Int) {
@@ -55,7 +57,7 @@ final class MemoryBlock: Sendable {
             let size = memory.buffer.length
             let mustWatch = state.withLock { state in
                 state.lastUse = .now()
-                guard state.size + size <= Self.maximumIdleSize else {
+                guard !state.hasEnded, state.size + size <= Self.maximumIdleSize else {
                     state.allocated -= size
                     return false
                 }
@@ -80,6 +82,13 @@ final class MemoryBlock: Sendable {
                     return nil
                 }
                 if let next { watch(until: next) }
+            }
+        }
+
+        func end() {
+            state.withLock { state in
+                state.hasEnded = true
+                state.trim(to: 0)
             }
         }
 
@@ -210,6 +219,13 @@ final class StagingMemory {
         }
         defer { arena.position += (bytes + 255) & ~255 }
         return (arena.block!, arena.position)
+    }
+
+    /// Gives back all the memory, except for what the GPU is still reading: that follows by itself.
+    func end() {
+        used = Used()
+        for arena in [\StagingMemory.transient, \.dictionary, \.cache] { self[keyPath: arena].block = nil }
+        pool.end()
     }
 
     /// Keeps `block` alive until the commands of this batch complete.

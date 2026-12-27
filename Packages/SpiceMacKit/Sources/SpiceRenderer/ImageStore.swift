@@ -72,6 +72,13 @@ final class ImageStore {
         guard cachedPixels <= Self.maximumCachedPixels else { throw MalformedData("too many images to keep") }
     }
 
+    /// Everything, even what the server could use again.
+    func end() {
+        forgetAll()
+        forgetAllPalettes()
+        glz.reset()
+    }
+
     func forgetPalette(_ id: UInt64) { palettes[id] = nil }
     func forgetAllPalettes() { palettes = [:] }
 

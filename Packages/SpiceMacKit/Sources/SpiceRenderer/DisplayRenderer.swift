@@ -212,6 +212,20 @@ public final class DisplayRenderer: DisplaySink, @unchecked Sendable {
         }
     }
 
+    /// Frees everything but the surface on screen.
+    public func end() {
+        // What was not committed is not a whole batch.
+        encoder?.endEncoding()
+        encoder = nil
+        commands = nil
+        streams = [:]
+        surfaces = [:]
+        primaryID = nil
+        images.end()
+        staging.end()
+        CVMetalTextureCacheFlush(videoTextures, 0)
+    }
+
     private func report(_ feature: String) {
         guard reported.insert(feature).inserted else { return }
         Self.log.warning("not supported yet: \(feature, privacy: .public)")
