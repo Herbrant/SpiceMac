@@ -113,6 +113,27 @@ struct DesktopTests {
         _ = try await Client(TestServer.info("desktop"))
     }
 
+    /// The same, before the channels are open. The delays cover the whole connection.
+    @Test(arguments: [false, true]) func leavesWhileConnecting(throughSSH: Bool) async throws {
+        let info = try throughSSH ? Self.throughSSH("desktop") : TestServer.info("desktop")
+        let clock = ContinuousClock()
+        let start = clock.now
+        let first = SpiceSession(info: info, display: ServerTests.Recorder())
+        let run = Task { try await first.run() }
+        for await event in first.events { if case .connected = event { break } }
+        let duration = clock.now - start
+        run.cancel()
+        _ = await run.result
+        for step in 0 ..< 20 {
+            let session = SpiceSession(info: info, display: ServerTests.Recorder())
+            let run = Task { try await session.run() }
+            try await Task.sleep(for: duration * step / 20)
+            run.cancel()
+            _ = await run.result
+        }
+        _ = try await Client(info)
+    }
+
     @Test func severalMonitors() async throws {
         let client = try await Client(TestServer.info("desktop"))
         try await client.show([CGSize(width: 800, height: 600), CGSize(width: 1024, height: 700)])

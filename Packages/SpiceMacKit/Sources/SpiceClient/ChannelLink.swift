@@ -8,6 +8,8 @@ import Synchronization
 final class ChannelLink: Sendable {
     static let log = Logger(subsystem: "SpiceMac", category: "channel")
     private static let handshakeTimeout: Duration = .seconds(20)
+    /// How long a display channel that is starting stays open after `close`.
+    private static let closingDelay: TimeInterval = 1
     private static let commonCapabilities = CapabilitySet(bits: [
         CommonCapability.authSelection.rawValue, CommonCapability.authSpice.rawValue,
         CommonCapability.miniHeader.rawValue,
@@ -61,7 +63,9 @@ final class ChannelLink: Sendable {
         let queue = DispatchQueue(label: "SpiceMac.\(type)", qos: .userInteractive)
         let stream = try await ByteStream.connect(to: info, secure: secure, queue: queue)
         do {
-            let reply = try await withDeadline(closing: stream) {
+            // A display channel starts on the server as soon as the password is accepted: from here on
+            // only the deadline can interrupt it. See `close`.
+            let reply = try await withDeadline(closing: stream, isCancellable: type != .display) {
                 try await handshake(stream, request, password: info.password ?? "")
             }
             return ChannelLink(type: type, id: request.channelID, stream: stream, reply: reply)
@@ -99,7 +103,7 @@ final class ChannelLink: Sendable {
 
     /// Closing the stream is what interrupts a pending receive.
     private static func withDeadline<T: Sendable>(
-        closing stream: ByteStream, _ operation: @Sendable () async throws -> T
+        closing stream: ByteStream, isCancellable: Bool, _ operation: @Sendable () async throws -> T
     ) async throws -> T {
         let expired = Mutex(false)
         let deadline = Task {
@@ -109,7 +113,9 @@ final class ChannelLink: Sendable {
         }
         defer { deadline.cancel() }
         do {
-            return try await withTaskCancellationHandler(operation: operation) { stream.close() }
+            return try await withTaskCancellationHandler(operation: operation) {
+                if isCancellable { stream.close() }
+            }
         } catch {
             throw expired.withLock { $0 } ? SessionError.handshakeTimedOut : error
         }
@@ -177,9 +183,17 @@ final class ChannelLink: Sendable {
     /// has finished, thus before that the connection stays open for another moment.
     func close() {
         if type == .display, !isInUse.load(ordering: .relaxed) {
-            DispatchQueue.global().asyncAfter(deadline: .now() + 1) { [stream] in stream.close() }
+            DispatchQueue.global().asyncAfter(deadline: .now() + Self.closingDelay) { [stream] in stream.close() }
         } else {
             stream.close()
+        }
+    }
+
+    /// Returns when the display channels closed until now are really closed. It does not end before,
+    /// not even in a cancelled task: closing an SSH tunnel or the application would close them too.
+    static func waitForClosing() async {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global().asyncAfter(deadline: .now() + closingDelay + 0.1) { continuation.resume() }
         }
     }
 }

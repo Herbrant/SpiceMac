@@ -190,27 +190,34 @@ public final class SpiceSession: Sendable {
         }
         guard !displays.isEmpty else { throw SessionError.noDisplay }
         // At the same time: each one costs several round trips.
-        let links = try await withThrowingTaskGroup(of: ChannelLink.self) { group in
-            func open(_ type: ChannelType, _ id: UInt8, _ capabilities: [DisplayCapability] = []) {
-                group.addTask {
-                    let link = try await ChannelLink.open(
-                        type, id: id, connectionID: list.connectionID, capabilities: capabilities.map(\.rawValue),
-                        info: info)
-                    // The server does nothing else until this arrives.
-                    if type == .display { Self.initializeDisplay(link) }
-                    return link
+        let links: [ChannelLink]
+        do {
+            links = try await withThrowingTaskGroup(of: ChannelLink.self) { group in
+                func open(_ type: ChannelType, _ id: UInt8, _ capabilities: [DisplayCapability] = []) {
+                    group.addTask {
+                        let link = try await ChannelLink.open(
+                            type, id: id, connectionID: list.connectionID, capabilities: capabilities.map(\.rawValue),
+                            info: info)
+                        // The server does nothing else until this arrives.
+                        if type == .display { Self.initializeDisplay(link) }
+                        return link
+                    }
                 }
+                for id in displays.keys {
+                    open(.display, id, [
+                        .sizedStream, .monitorsConfig, .streamReport, .lz4Compression, .multiCodec, .codecMJPEG,
+                        .codecH264, .codecH265,
+                    ])
+                    // Each graphics card has its own pointer.
+                    if list.channels[.cursor]?.contains(id) == true { open(.cursor, id) }
+                }
+                if let id = list.channels[.inputs]?.min() { open(.inputs, id) }
+                return try await group.reduce(into: []) { $0.append($1) }
             }
-            for id in displays.keys {
-                open(.display, id, [
-                    .sizedStream, .monitorsConfig, .streamReport, .lz4Compression, .multiCodec, .codecMJPEG,
-                    .codecH264, .codecH265,
-                ])
-                // Each graphics card has its own pointer.
-                if list.channels[.cursor]?.contains(id) == true { open(.cursor, id) }
-            }
-            if let id = list.channels[.inputs]?.min() { open(.inputs, id) }
-            return try await group.reduce(into: []) { $0.append($1) }
+        } catch {
+            // Some of the displays can have started anyway.
+            await ChannelLink.waitForClosing()
+            throw error
         }
         emit.yield(.connected)
 
