@@ -17,7 +17,8 @@ public actor HostUSBDevice: USBDevice {
     private var lost: (@Sendable () -> Void)?
     private var device: IOUSBHostDevice?
     private var interfaces: [UInt8: IOUSBHostInterface] = [:]
-    private var pipes: [UInt8: IOUSBHostPipe] = [:]
+    /// Each with the number of its interface.
+    private var pipes: [UInt8: (interface: UInt8, pipe: IOUSBHostPipe)] = [:]
     private var streams: [UInt8: [UInt32: IOUSBHostStream]] = [:]
     /// Grows each time the device is taken: messages about the previous ones are old.
     private var generation = 0
@@ -142,10 +143,13 @@ public actor HostUSBDevice: USBDevice {
     }
 
     public func selectAlternate(_ alternate: UInt8, interface: UInt8) async throws(USBError) {
-        guard let interface = interfaces[interface] else { throw .invalid }
-        pipes = [:]
-        streams = [:]
-        do { try interface.selectAlternateSetting(Int(alternate)) } catch { throw USBError(error) }
+        guard let found = interfaces[interface] else { throw .invalid }
+        // The other interfaces go on, and their transfers can still be cancelled.
+        for (endpoint, pipe) in pipes where pipe.interface == interface {
+            pipes[endpoint] = nil
+            streams[endpoint] = nil
+        }
+        do { try found.selectAlternateSetting(Int(alternate)) } catch { throw USBError(error) }
     }
 
     /// On macOS the device goes away and comes back as a new one, that must be taken again.
@@ -180,10 +184,13 @@ public actor HostUSBDevice: USBDevice {
     // MARK: Transfers
 
     private func pipe(_ endpoint: UInt8) -> IOUSBHostPipe? {
-        if let pipe = pipes[endpoint] { return pipe }
-        let pipe = interfaces.values.lazy.compactMap { try? $0.copyPipe(withAddress: Int(endpoint)) }.first
-        pipes[endpoint] = pipe
-        return pipe
+        if let found = pipes[endpoint] { return found.pipe }
+        for (number, interface) in interfaces {
+            guard let pipe = try? interface.copyPipe(withAddress: Int(endpoint)) else { continue }
+            pipes[endpoint] = (number, pipe)
+            return pipe
+        }
+        return nil
     }
 
     private func stream(_ stream: UInt32, endpoint: UInt8) -> IOUSBHostStream? {
@@ -248,7 +255,7 @@ public actor HostUSBDevice: USBDevice {
         queue.async { [self] in
             assumeIsolated { actor in
                 if stream == 0 {
-                    try? actor.pipes[endpoint]?.__abort(with: .asynchronous)
+                    try? actor.pipes[endpoint]?.pipe.__abort(with: .asynchronous)
                 } else {
                     try? actor.streams[endpoint]?[stream]?.abort(with: .asynchronous)
                 }
