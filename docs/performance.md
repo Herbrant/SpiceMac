@@ -44,15 +44,15 @@ xcrun xctrace record --template Blank --instrument os_signpost --output /tmp/ses
 
 ## Images
 
-The two pictures of `synthesize`, 1920×1080, decoded by one CPU core. In brackets, the C decoder of
-spice-common.
+The two pictures of `synthesize`, 1920×1080, decoded by one CPU core, the best of 20 times. In brackets, the C
+decoder of spice-common.
 
 | | Photograph | Size | Desktop with text | Size |
 |---|---|---|---|---|
 | QUIC | 16.9 ms (17.2) | 3583 kB | 4.3 ms (5.0) | 742 kB |
-| LZ | 3.8 ms | 6036 kB | 1.3 ms | 176 kB |
-| GLZ | 4.2 ms | 5995 kB | 1.2 ms | 254 kB |
-| LZ4 | 3.7 ms | 5862 kB | 1.6 ms | 351 kB |
+| LZ | 0.9 ms | 6036 kB | 0.9 ms | 176 kB |
+| GLZ | 0.9 ms | 5995 kB | 0.8 ms | 254 kB |
+| LZ4 | 3.3 ms | 5862 kB | 1.3 ms | 351 kB |
 
 Drawing it takes the GPU 0.32 ms.
 
@@ -111,6 +111,25 @@ What each change gave, as measured by `scripts/benchmark.py`.
 
 `sizes` draws 60 images from 200×150 to 1600×900.
 
+### After the optimizations
+
+The same measures as before them, on the same day. The pictures are the same after every batch.
+
+| | CPU | Instructions | GPU | Longest batch | Peak | Idle | Allocated | Kept |
+|---|---|---|---|---|---|---|---|---|
+| `copies` | 21.0 ms | 428 M | 32 ms | 1.2 ms | 141 MB | 20 MB | 4 MB | 0 |
+| `scroll` | 2.2 ms | 55 M | 22 ms | 0.2 ms | 176 MB | 27 MB | 12 MB | 0 |
+| `offscreen` | 2.7 ms | 59 M | 9 ms | 0.9 ms | 164 MB | 35 MB | 12 MB | 0 |
+| `text` | 64.8 ms | 2132 M | 14 ms | 1.3 ms | 122 MB | 19 MB | 4 MB | 0 |
+| `icons` | 22.1 ms | 647 M | 14 ms | 0.4 ms | 146 MB | 34 MB | 18 MB | 14 MB |
+| `work` | 13.1 ms | 171 M | 3 ms | 1.3 ms | 160 MB | 44 MB | 33 MB | 16 MB |
+| H.264 video | 80.9 ms | 508 M | 23 ms | 11.4 ms | 113 MB | 24 MB | 4 MB | 0 |
+
+The Mac was in use: look at instructions and memory, and take small differences of the times for
+noise. A session of work was already fast and draws at the same speed: it gains memory after its end
+and a quicker start. The rest shows with many small images to keep, with surfaces off the screen, as on
+Windows with the QXL driver, and with large contents of the clipboard.
+
 ## Decisions
 
 - **Images are decoded by the CPU, not by compute shaders.** In QUIC and LZ each pixel depends on
@@ -131,3 +150,15 @@ What each change gave, as measured by `scripts/benchmark.py`.
 - **Copying more bytes at once in LZ4, or making the pixels opaque while they are decoded.** No gain
   that can be measured, with up to 13% more instructions: nine matches out of ten copy less than ten
   bytes, and `LZ4Decoder` already treats them well.
+- **Drawing at the same time, on the GPU, what does not overlap.** With a barrier only before what
+  touches an earlier drawing, `copies` goes from 29 to 5.4 ms of GPU and `icons` from 13 to 8, but
+  `work` stays the same and `offscreen` takes 13% more instructions: each barrier costs the CPU about
+  5000. It is on the local branch `perf/concurrent-gpu-rejected`.
+- **Flushing the texture cache when a video ends.** The footprint is 15.7 MB without it and 15.9 with
+  it: the frames are already gone.
+- **A smaller cache of images.** The largest session kept 16 MB of the 128 allowed, so a lower limit
+  saves nothing there, and no recording shows what it would cost.
+- **A faster QUIC decoder.** The profile has no hot spot: all the time is in one loop, 2.7 ns for each
+  sample, where each code starts where the one before it ends.
+- **Fewer copies of USB data.** 64 MB take 9 ms from the device to the guest and 4 ms the other way,
+  about 6% of the time that a disk of 400 MB/s needs for them.
