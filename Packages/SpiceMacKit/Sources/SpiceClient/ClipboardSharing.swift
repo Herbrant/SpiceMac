@@ -22,6 +22,9 @@ public final class ClipboardSharing {
     /// Whether the user is in front of the guest. Otherwise it does not get what it asks for.
     public var canAnswer: @MainActor () -> Bool = { true }
 
+    /// The largest image that is converted.
+    private nonisolated static let maximumPixels = 1 << 26
+
     private let agent: GuestAgent
     private let pasteboard: NSPasteboard
     private var isRunning = false
@@ -90,7 +93,7 @@ public final class ClipboardSharing {
         case .png:
             if let image = pasteboard.data(forType: .png) { return agent.sendClipboard(.png, image) }
             let image = pasteboard.data(forType: .tiff)
-            Task { [agent] in agent.sendClipboard(.png, await Self.png(image)) }
+            Task { [agent] in agent.sendClipboard(.png, await Self.png(image, .tiff)) }
         default: agent.sendClipboard(format, nil)
         }
     }
@@ -114,14 +117,22 @@ public final class ClipboardSharing {
             write(.string, Data(text.utf8))
         case .png: write(.png, data)
         case .tiff: write(.tiff, data)
-        case .jpeg, .bmp: Task { write(.png, await Self.png(data)) }
+        case .jpeg: Task { write(.png, await Self.png(data, .jpeg)) }
+        case .bmp: Task { write(.png, await Self.png(data, .bmp)) }
         }
     }
 
-    /// Off the main thread, because an image can be large.
+    /// Off the main thread, because an image can be large. The guest chooses the data: only the format
+    /// that it declared, and not a few bytes that become a huge image.
     @concurrent
-    private nonisolated static func png(_ image: Data?) async -> Data? {
-        guard let image, let source = CGImageSourceCreateWithData(image as CFData, nil) else { return nil }
+    nonisolated static func png(_ image: Data?, _ type: UTType) async -> Data? {
+        guard let image, let source = CGImageSourceCreateWithData(image as CFData, nil),
+              CGImageSourceGetType(source) as String? == type.identifier,
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int,
+              let height = properties[kCGImagePropertyPixelHeight] as? Int,
+              1 ... Image.maximumSide ~= width, 1 ... Image.maximumSide ~= height, width * height <= maximumPixels
+        else { return nil }
         let result = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(result, UTType.png.identifier as CFString, 1, nil) else {
             return nil

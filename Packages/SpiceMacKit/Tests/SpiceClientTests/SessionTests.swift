@@ -1,6 +1,8 @@
 import Foundation
+import ImageIO
 import SpiceProtocol
 import Testing
+import UniformTypeIdentifiers
 @testable import SpiceClient
 
 struct SessionTests {
@@ -49,5 +51,22 @@ struct SessionTests {
         cache.forget(5)
         try cache.keep(shape(2001, 32))
         #expect(cache.shapes[5] == nil && cache.shapes[2001] != nil)
+    }
+
+    /// The guest says which format it sends.
+    @Test func imagesOfTheGuest() async throws {
+        let context = try #require(CGContext(
+            data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        let image = try #require(context.makeImage())
+        for type in [UTType.bmp, .jpeg, .tiff] {
+            let data = NSMutableData()
+            let file = try #require(CGImageDestinationCreateWithData(data, type.identifier as CFString, 1, nil))
+            CGImageDestinationAddImage(file, image, nil)
+            #expect(CGImageDestinationFinalize(file))
+            #expect(await ClipboardSharing.png(data as Data, type) != nil)
+            #expect(await ClipboardSharing.png(data as Data, .gif) == nil)
+        }
+        #expect(await ClipboardSharing.png(Data([1, 2, 3]), .jpeg) == nil)
     }
 }

@@ -5,7 +5,10 @@ import SpiceProtocol
 
 enum JPEGDecoder {
     static func decode(_ data: Data, into target: PixelBuffer) throws {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+        // The system would also open any other format, and the data comes from the network.
+        guard data.starts(with: [0xFF, 0xD8, 0xFF]),
+              let source = CGImageSourceCreateWithData(data as CFData, nil),
+              CGImageSourceGetType(source) as String? == "public.jpeg",
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
               image.width == target.width, image.height == target.height else {
             throw MalformedData("invalid JPEG")

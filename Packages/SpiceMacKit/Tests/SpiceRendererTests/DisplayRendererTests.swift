@@ -1,8 +1,10 @@
 import Foundation
+import ImageIO
 import Metal
 import SpiceProtocol
 import Synchronization
 import Testing
+import UniformTypeIdentifiers
 @testable import SpiceRenderer
 
 /// Draws on a small surface and compares the pixels.
@@ -259,6 +261,25 @@ struct DisplayRendererTests {
         #expect(throws: MalformedData.self) { try create(4) }
         try renderer.handle(.surfaceDestroy(id: 1))
         try create(4)
+    }
+
+    /// The system can open many formats, but the server must send the one that it says.
+    @Test(arguments: [UTType.jpeg, .png, .tiff])
+    func onlyJPEG(type: UTType) throws {
+        let context = try #require(CGContext(
+            data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        let data = NSMutableData()
+        let file = try #require(CGImageDestinationCreateWithData(data, type.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(file, try #require(context.makeImage()), nil)
+        #expect(CGImageDestinationFinalize(file))
+        let image = Image(id: 1, width: 8, height: 8, cache: false, content: .jpeg(data as Data))
+        let message = DisplayMessage.copy(ImageCopy(base: Self.base(Self.whole), image: image, source: Self.whole))
+        if type == .jpeg {
+            try renderer.handle(message)
+        } else {
+            #expect(throws: MalformedData.self) { try renderer.handle(message) }
+        }
     }
 
     @Test func hostileGeometryDoesNotCrash() async throws {
