@@ -148,25 +148,25 @@ public final class DisplayRenderer: DisplaySink, @unchecked Sendable {
             draw(Drawing(paint: paint, extent: extent, operation: operation), on: base)
         case .copy(let copy):
             // The images first, always in this order: decoding one can need the ones before.
-            let image = try resolve(copy.image)
+            let image = try resolve(copy.image, copy.source)
             guard let paint = try resolve(copy.brush), let extent = try resolve(copy.mask, copy.base),
-                  let image else { return }
+                  let (image, source) = image else { return }
             if copy.operation.usesBrush || !extent.isEverywhere {
                 draw(
                     Drawing(
-                        image: (image, copy.source), smooth: copy.smooth, paint: paint, extent: extent,
+                        image: (image, source), smooth: copy.smooth, paint: paint, extent: extent,
                         operation: copy.operation),
                     on: copy.base)
             } else {
                 draw(
-                    image, from: copy.source, on: copy.base, mode: copy.operation == .source ? .put : .rop,
+                    image, from: source, on: copy.base, mode: copy.operation == .source ? .put : .rop,
                     operation: copy.operation, smooth: copy.smooth)
             }
         case .transparent(let base, let image, let source, let key):
-            guard let image = try resolve(image) else { return }
-            draw(image, from: source, on: base, mode: .key, key: key)
+            guard let (pixels, source) = try resolve(image, source) else { return }
+            draw(pixels, from: source, on: base, mode: .key, key: key)
         case .alphaBlend(let base, let image, let source, let alpha, let surfaceHasAlpha):
-            guard let pixels = try resolve(image), alpha > 0 else { return }
+            guard let (pixels, source) = try resolve(image, source), alpha > 0 else { return }
             // A surface has something in place of the alpha even when it means nothing.
             let opaque = if case .surface = image.content { !surfaceHasAlpha } else { false }
             draw(pixels, from: source, on: base, mode: .blend, alpha: alpha, opaque: opaque)
@@ -486,6 +486,22 @@ public final class DisplayRenderer: DisplaySink, @unchecked Sendable {
     }
 
     // MARK: Images
+
+    /// The pixels of `source` in an image and its place among them, or nil when it cannot be drawn. Of a
+    /// surface, which can be much larger, they are the only ones.
+    private func resolve(_ image: Image, _ source: Rect) throws -> (PixelBuffer, Rect)? {
+        guard case .surface(let id) = image.content, let surface = surfaces[id] else {
+            return try resolve(image).map { ($0, source) }
+        }
+        // The interpolation looks at one more pixel on each side. Outside of the surface the nearest
+        // pixel counts, which is still there if a part of the source is inside.
+        let needed = Rect(left: source.left - 1, top: source.top - 1, right: source.right + 1, bottom: source.bottom + 1)
+            .intersection(surface.bounds)
+        let area = needed.isEmpty ? surface.bounds : needed
+        return try capture(area, of: surface).map {
+            ($0, Rect(x: source.left - area.left, y: source.top - area.top, width: source.width, height: source.height))
+        }
+    }
 
     /// The pixels of an image, or nil when it cannot be drawn.
     private func resolve(_ image: Image) throws -> PixelBuffer? {

@@ -184,6 +184,30 @@ struct DisplayRendererTests {
     }
 
     /// An image that is not drawn must still reach the cache.
+    /// A surface gives the same result as an image with the same pixels, wherever the source is.
+    @Test(arguments: [
+        Rect(x: 2, y: 3, width: 3, height: 2), Rect(x: 0, y: 0, width: 8, height: 8), Rect(x: 5, y: 5, width: 3, height: 3),
+        Rect(x: -3, y: 2, width: 6, height: 4), Rect(x: 6, y: -1, width: 5, height: 12), Rect(x: 20, y: 20, width: 4, height: 4),
+    ], [false, true])
+    func partsOfSurfaces(source: Rect, smooth: Bool) async throws {
+        let image = Self.image(8, 8) { x, y in Self.black | UInt32(x * 30) << 16 | UInt32(y * 30) << 8 | UInt32(x * y * 5) }
+        let surface = Image(id: 0, width: 8, height: 8, content: .surface(5))
+        try renderer.handle(.surfaceCreate(id: 5, width: 8, height: 8, primary: false))
+        try renderer.handle(.copy(ImageCopy(base: Self.base(Self.whole, surface: 5), image: image, source: Self.whole)))
+        var pictures: [[UInt32]] = []
+        for image in [image, surface] {
+            try renderer.handle(.fill(Self.base(Self.whole), .solid(0x808080), .brush, nil))
+            try renderer.handle(.copy(ImageCopy(base: Self.base(Self.whole), image: image, source: source, smooth: smooth)))
+            try renderer.handle(.alphaBlend(
+                Self.base(Rect(x: 1, y: 1, width: 4, height: 4)), image, source: source, alpha: 100, surfaceHasAlpha: false))
+            try renderer.handle(.transparent(
+                Self.base(Rect(x: 4, y: 0, width: 4, height: 8)), image, source: source, key: 0))
+            renderer.flush()
+            pictures.append(try #require(await renderer.snapshot()).pixels)
+        }
+        #expect(pictures[0] == pictures[1])
+    }
+
     @Test func invisibleImagesAreKept() async throws {
         try renderer.handle(.alphaBlend(
             Self.base(Self.whole), Self.image(8, 8, id: 9, cache: true, Self.gradient), source: Self.whole, alpha: 0,

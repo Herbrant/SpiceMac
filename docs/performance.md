@@ -93,6 +93,9 @@ What each change gave, as measured by `scripts/benchmark.py`.
 |---|---|---|---|
 | An arena for each lifetime of the images | `icons`, memory for images | 217 MB | 18 MB |
 | | `icons`, peak | 344 MB | 144 MB |
+| Only the part of a surface to copy is read back | `offscreen`, memory for images | 64 MB | 12 MB |
+| | `offscreen`, instructions | 1682 M | 62 M |
+| | `offscreen`, GPU | 111 ms | 8 ms |
 
 ## Decisions
 
