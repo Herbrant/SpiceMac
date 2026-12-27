@@ -188,6 +188,7 @@ public final class SpiceSession: Sendable {
         for id in (list.channels[.display] ?? []).sorted().prefix(Self.maximumDisplays) {
             displays[id] = try makeDisplay(id)
         }
+        guard !displays.isEmpty else { throw SessionError.noDisplay }
         // At the same time: each one costs several round trips.
         let links = try await withThrowingTaskGroup(of: ChannelLink.self) { group in
             func open(_ type: ChannelType, _ id: UInt8, _ capabilities: [DisplayCapability] = []) {

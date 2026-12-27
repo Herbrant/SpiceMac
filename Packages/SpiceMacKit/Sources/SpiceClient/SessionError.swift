@@ -9,4 +9,6 @@ public enum SessionError: Error, Equatable, Sendable {
     case handshakeTimedOut
     /// The virtual machine moved to another host.
     case migrated
+    /// The virtual machine has no graphics card: there is nothing to show.
+    case noDisplay
 }

@@ -97,6 +97,7 @@ enum ErrorText {
         case .handshakeTimedOut: String(localized: "The server did not answer in time.")
         case .migrated:
             String(localized: "The virtual machine moved to another host. Connect again.")
+        case .noDisplay: String(localized: "This virtual machine has no display to show.")
         }
     }
 

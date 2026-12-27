@@ -3,6 +3,7 @@ import Observation
 import SpiceClient
 import SpiceProtocol
 import SpiceRenderer
+import SpiceTransport
 import Synchronization
 
 /// A window shows one monitor of a virtual machine. Number 0 is the main one.
@@ -147,6 +148,8 @@ final class SessionModel: Identifiable {
         defer { events.cancel() }
         do {
             try await session.run()
+            // It always ends with an error, but a window without its session must never look alive.
+            throw TransportError.closed
         } catch {
             guard !Task.isCancelled else { return }
             capturingScreen = nil

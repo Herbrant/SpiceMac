@@ -981,6 +981,16 @@
         }
       }
     },
+    "This virtual machine has no display to show.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa macchina virtuale non ha uno schermo da mostrare."
+          }
+        }
+      }
+    },
     "This virtual machine has no USB redirection device": {
       "localizations": {
         "it": {
