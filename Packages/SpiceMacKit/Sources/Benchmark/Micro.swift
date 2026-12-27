@@ -37,6 +37,7 @@ enum Micro {
             } * 1000
         }
         try measureClipboard(&values)
+        try measureUSB(&values)
         return values
     }
 
@@ -55,6 +56,57 @@ enum Micro {
             sharing.handle(.clipboardReceived(.text, unix))
         } * 1000
         precondition(pasteboard.data(forType: .string) == unix)
+        // As they arrive from the server, 2 kB at a time.
+        let message = AgentMessage.clipboard(.text, unix).encoded()
+        let pieces = stride(from: 0, to: message.count, by: 2048).map { Data(message[$0 ..< min($0 + 2048, message.count)]) }
+        values["agent_received_ms"] = try best(of: 5) {
+            var assembler = AgentMessageAssembler(maximumSize: message.count)
+            var found = 0
+            for piece in pieces {
+                assembler.append(piece)
+                while try assembler.next(layout: .init()) != nil { found += 1 }
+            }
+            precondition(found == 1)
+        } * 1000
+    }
+
+    /// The data of a disk, 64 MB in transfers of 128 kB: all that the client does with it but the
+    /// network and the device.
+    private static func measureUSB(_ values: inout [String: Double]) throws {
+        let size = 128 << 10, count = 512
+        let data = Data(repeating: 1, count: size)
+        var codec = USBMessageCodec()
+        codec.append(codec.hello(version: "guest"))
+        _ = try codec.next()
+        var framer = MessageFramer(miniHeader: true)
+        values["usb_read_ms"] = best(of: 5) {
+            for id in 0 ..< count {
+                let packet = USBBulkPacket(endpoint: 0x81, length: size)
+                let answer = codec.encode(.bulk(packet, .success, transferred: size, data), id: UInt64(id))
+                var body = ByteWriter()
+                body.write(answer)
+                _ = framer.encode(type: 101, body: body.data)
+            }
+        } * 1000
+        // Same layout in both directions, but for the endpoint.
+        let written = codec.encode(.bulk(USBBulkPacket(endpoint: 0x02, length: size), .success, transferred: size, data))
+        let message = framer.encode(type: 101, body: written)
+        let pieces = stride(from: 0, to: message.count, by: 64 << 10).map {
+            Data(message[$0 ..< min($0 + 64 << 10, message.count)])
+        }
+        values["usb_write_ms"] = try best(of: 5) {
+            var received = 0
+            for _ in 0 ..< count {
+                for piece in pieces {
+                    framer.append(piece)
+                    while let message = try framer.next() {
+                        codec.append(message.body)
+                        while case .bulk(_, let data)? = try codec.next()?.message { received += data.count }
+                    }
+                }
+            }
+            precondition(received == size * count)
+        } * 1000
     }
 
     private static func time(_ work: () throws -> Void) rethrows -> Double {
