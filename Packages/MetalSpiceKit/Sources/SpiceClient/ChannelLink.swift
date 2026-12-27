@@ -14,13 +14,15 @@ final class ChannelLink: Sendable {
     ])
 
     let type: ChannelType
+    let id: UInt8
     let serverCapabilities: CapabilitySet
     private let stream: ByteStream
     private let miniHeader: Bool
     private let encoder: Mutex<MessageFramer>
 
-    private init(type: ChannelType, stream: ByteStream, reply: LinkReply) {
+    private init(type: ChannelType, id: UInt8, stream: ByteStream, reply: LinkReply) {
         self.type = type
+        self.id = id
         self.stream = stream
         serverCapabilities = reply.channelCapabilities
         miniHeader = reply.commonCapabilities.contains(.miniHeader)
@@ -52,7 +54,7 @@ final class ChannelLink: Sendable {
             let reply = try await withDeadline(closing: stream) {
                 try await handshake(stream, request, password: info.password ?? "")
             }
-            return ChannelLink(type: type, stream: stream, reply: reply)
+            return ChannelLink(type: type, id: request.channelID, stream: stream, reply: reply)
         } catch {
             stream.close()
             throw error

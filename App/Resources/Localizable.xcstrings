@@ -11,6 +11,16 @@
         }
       }
     },
+    "%@, Display %lld": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@, schermo %2$lld"
+          }
+        }
+      }
+    },
     "Actual Size": {
       "localizations": {
         "it": {
@@ -191,6 +201,26 @@
         }
       }
     },
+    "Display %lld": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schermo %lld"
+          }
+        }
+      }
+    },
+    "Displays": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schermi"
+          }
+        }
+      }
+    },
     "Edit…": {
       "localizations": {
         "it": {
@@ -231,12 +261,42 @@
         }
       }
     },
+    "It must have more than one display among its virtual hardware.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deve avere più di uno schermo nel suo hardware virtuale."
+          }
+        }
+      }
+    },
     "Library": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
             "value": "Libreria"
+          }
+        }
+      }
+    },
+    "macOS does not allow MetalSpice to use the local network. Allow it in System Settings, under Privacy & Security.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS non consente a MetalSpice di usare la rete locale. Consentilo in Impostazioni di Sistema, sezione Privacy e sicurezza."
+          }
+        }
+      }
+    },
+    "Match the resolution to the window": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adatta la risoluzione alla finestra"
           }
         }
       }
@@ -431,12 +491,22 @@
         }
       }
     },
-    "The CA certificate is not valid.": {
+    "Share the clipboard": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Il certificato CA non è valido."
+            "value": "Condividi gli appunti"
+          }
+        }
+      }
+    },
+    "Sharper, but small unless the virtual machine enlarges its interface.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Più nitida, ma con elementi piccoli se la macchina virtuale non ingrandisce l’interfaccia."
           }
         }
       }
@@ -457,6 +527,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Manca l’indirizzo del server."
+          }
+        }
+      }
+    },
+    "The CA certificate is not valid.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il certificato CA non è valido."
           }
         }
       }
@@ -671,12 +751,12 @@
         }
       }
     },
-    "This Mac has no GPU that supports Metal.": {
+    "These need the SPICE agent in the virtual machine.": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Questo Mac non ha una GPU che supporta Metal."
+            "value": "Richiedono l’agente SPICE nella macchina virtuale."
           }
         }
       }
@@ -687,6 +767,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Questo non è un file di connessione."
+          }
+        }
+      }
+    },
+    "This Mac has no GPU that supports Metal.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo Mac non ha una GPU che supporta Metal."
+          }
+        }
+      }
+    },
+    "Use the full Retina resolution": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa la piena risoluzione Retina"
           }
         }
       }
@@ -711,22 +811,22 @@
         }
       }
     },
+    "Waiting for the virtual machine to turn on this display…": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In attesa che la macchina virtuale accenda questo schermo…"
+          }
+        }
+      }
+    },
     "Windows key": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
             "value": "Tasto Windows"
-          }
-        }
-      }
-    },
-    "macOS does not allow MetalSpice to use the local network. Allow it in System Settings, under Privacy & Security.": {
-      "localizations": {
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "macOS non consente a MetalSpice di usare la rete locale. Consentilo in Impostazioni di Sistema, sezione Privacy e sicurezza."
           }
         }
       }

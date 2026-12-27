@@ -72,6 +72,8 @@ public enum ClientMessage {
     public enum Main {
         public static let attachChannels: UInt16 = 104
         public static let mouseModeRequest: UInt16 = 105
+        public static let agentStart: UInt16 = 106
+        public static let agentData: UInt16 = 107
     }
 
     public enum Display {

@@ -27,13 +27,22 @@ struct OpenCommands: View {
 /// Menu of the front virtual machine.
 struct SessionCommands: Commands {
     @FocusedValue(SessionModel.self) private var session
+    @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
         CommandMenu("Virtual Machine") {
             Group {
                 Button("Send Ctrl-Alt-Delete") { session?.sendControlAltDelete() }
-                Button("Actual Size") { session?.display?.showActualSize() }
+                Button("Actual Size") { session?.keyView?.showActualSize() }
                     .keyboardShortcut("0")
+                Menu("Displays") {
+                    if let session {
+                        ForEach(session.otherScreens, id: \.self) { number in
+                            Toggle("Display \(number + 1)", isOn: isOpen(number, session))
+                        }
+                    }
+                }
+                .disabled(session?.otherScreens.isEmpty != false)
                 Divider()
                 Button("Disconnect") { session?.disconnect() }
             }
@@ -41,6 +50,15 @@ struct SessionCommands: Commands {
             Button("Reconnect") { session?.connect() }
                 .keyboardShortcut("r")
                 .disabled(session == nil || session?.state == .connected || session?.state == .connecting)
+        }
+    }
+
+    private func isOpen(_ number: Int, _ session: SessionModel) -> Binding<Bool> {
+        Binding { session.openScreens.contains(number) } set: { open in
+            // The window closes itself when its display is not among the open ones.
+            guard open else { return session.closeScreen(number) }
+            session.openScreen(number)
+            openWindow(id: "session", value: ScreenID(session: session.id, number: number))
         }
     }
 }

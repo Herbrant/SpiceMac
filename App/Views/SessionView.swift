@@ -2,30 +2,37 @@ import SwiftUI
 
 struct SessionView: View {
     let session: SessionModel
+    /// The monitor of the guest in this window.
+    let number: Int
     @Environment(AppModel.self) private var model
-    @Environment(\.dismissWindow) private var dismissWindow
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        Display(session: session)
+        Display(session: session, number: number)
             .overlay { status }
             .overlay(alignment: .bottom) { hint }
             .animation(.default, value: session.isPointerCaptured)
             .background(.black)
             .frame(minWidth: 320, minHeight: 240)
-            .navigationTitle(session.title)
+            .navigationTitle(number == 0 ? session.title : String(localized: "\(session.title), Display \(number + 1)"))
             .toolbar { toolbar }
             .focusedSceneValue(session)
-            .onDisappear { model.close(session.id) }
+            .onChange(of: session.openScreens) { _, open in
+                if !open.contains(number) { dismiss() }
+            }
+            .onDisappear {
+                if number == 0 { model.close(session.id) } else { session.closeScreen(number) }
+            }
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItemGroup {
             Button("Send Ctrl-Alt-Delete", systemImage: "keyboard") { session.sendControlAltDelete() }
                 .help("Send Ctrl-Alt-Delete")
-            Button("Actual Size", systemImage: "1.magnifyingglass") { session.display?.showActualSize() }
+            Button("Actual Size", systemImage: "1.magnifyingglass") { session.keyView?.showActualSize() }
                 .help("Actual Size")
             Button("Full Screen", systemImage: "arrow.up.left.and.arrow.down.right") {
-                session.display?.window?.toggleFullScreen(nil)
+                session.keyView?.window?.toggleFullScreen(nil)
             }
             .help("Full Screen")
         }
@@ -40,6 +47,7 @@ struct SessionView: View {
 
     @ViewBuilder private var status: some View {
         switch session.state {
+        case _ where number > 0: waiting
         case .connected: EmptyView()
         case .connecting:
             ProgressView("Connecting…")
@@ -49,11 +57,30 @@ struct SessionView: View {
             PasswordPrompt(isRetry: retry) {
                 session.connect(password: $0)
             } cancel: {
-                dismissWindow()
+                dismiss()
             }
         case .failed(let message, let wasConnected):
             ended(wasConnected ? "Connection Lost" : "Cannot Connect", message)
         case .disconnected: ended("Disconnected", nil)
+        }
+    }
+
+    /// The state of the session is in the main window; here only that of this display.
+    @ViewBuilder private var waiting: some View {
+        if session.screens[number] == nil {
+            VStack(spacing: 12) {
+                Image(systemName: "display.2")
+                    .font(.largeTitle)
+                    .foregroundStyle(.secondary)
+                Text("Waiting for the virtual machine to turn on this display…")
+                Text("It must have more than one display among its virtual hardware.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            .multilineTextAlignment(.center)
+            .padding(24)
+            .frame(maxWidth: 380)
+            .glassEffect(in: .rect(cornerRadius: 20))
         }
     }
 
@@ -80,14 +107,14 @@ struct SessionView: View {
     }
 
     @ViewBuilder private var hint: some View {
-        if session.isPointerCaptured {
+        if session.capturingScreen == number {
             Text("Press ⌃⌥ to release the pointer")
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
                 .glassEffect()
                 .padding()
                 .allowsHitTesting(false)
-        } else if session.state == .connected, let feature = session.unsupportedFeatures.first {
+        } else if number == 0, session.state == .connected, let feature = session.unsupportedFeatures.first {
             Label("Part of the picture may be missing: \(feature)", systemImage: "exclamationmark.triangle")
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
@@ -95,6 +122,15 @@ struct SessionView: View {
                 .padding()
                 .allowsHitTesting(false)
         }
+    }
+}
+
+/// A window left without its virtual machine.
+struct ClosedSessionView: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        Color.clear.onAppear { dismiss() }
     }
 }
 
@@ -135,7 +171,8 @@ private struct PasswordPrompt: View {
 
 private struct Display: NSViewRepresentable {
     let session: SessionModel
+    let number: Int
 
-    func makeNSView(context: Context) -> DisplayView { DisplayView(session: session) }
+    func makeNSView(context: Context) -> DisplayView { DisplayView(session: session, number: number) }
     func updateNSView(_ view: DisplayView, context: Context) {}
 }

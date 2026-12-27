@@ -45,7 +45,11 @@ final class AppModel {
     }
 
     func close(_ id: SessionModel.ID) {
-        sessions.removeValue(forKey: id)?.disconnect()
+        sessions.removeValue(forKey: id)?.close()
+    }
+
+    func preferencesChanged() {
+        for session in sessions.values { session.preferencesChanged() }
     }
 }
 

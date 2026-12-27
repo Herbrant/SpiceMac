@@ -19,14 +19,16 @@ struct MetalSpiceApp: App {
         }
         .onChange(of: model.sessionToOpen, initial: true) { _, id in
             guard let id else { return }
-            openWindow(id: "session", value: id)
+            openWindow(id: "session", value: ScreenID(session: id, number: 0))
             model.sessionToOpen = nil
         }
 
-        WindowGroup("Virtual Machine", id: "session", for: SessionModel.ID.self) { $id in
-            if let session = model.session(id) {
-                SessionView(session: session)
+        WindowGroup("Virtual Machine", id: "session", for: ScreenID.self) { $id in
+            if let id, let session = model.session(id.session) {
+                SessionView(session: session, number: id.number)
                     .environment(model)
+            } else {
+                ClosedSessionView()
             }
         }
         .defaultSize(width: 1024, height: 768)
@@ -35,6 +37,9 @@ struct MetalSpiceApp: App {
         .restorationBehavior(.disabled)
         .commandsRemoved()
 
-        Settings { SettingsView() }
+        Settings {
+            SettingsView()
+                .environment(model)
+        }
     }
 }

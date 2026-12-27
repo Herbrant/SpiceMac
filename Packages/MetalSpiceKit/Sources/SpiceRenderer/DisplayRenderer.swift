@@ -14,7 +14,8 @@ public enum RendererError: Error, Sendable {
 public enum RendererEvent: Sendable, Equatable {
     /// There is something new to present.
     case frame
-    case resized(width: Int, height: Int)
+    /// The monitors of the guest that this display shows, by identifier.
+    case screens([UInt32: Rect])
     /// The guest used something that cannot be drawn yet; sent once for each feature.
     case unsupported(String)
 }
@@ -48,8 +49,8 @@ public final class DisplayRenderer: DisplaySink, @unchecked Sendable {
     /// What is on screen, shared with the threads that present it.
     private struct Front {
         var surface: Surface?
-        /// Part of the surface to show.
-        var area = Rect(x: 0, y: 0, width: 0, height: 0)
+        /// The part of the surface that each monitor shows.
+        var screens: [UInt32: Rect] = [:]
     }
 
     public let device: any MTLDevice
@@ -213,7 +214,7 @@ public final class DisplayRenderer: DisplaySink, @unchecked Sendable {
         clear(id)
         if primary {
             primaryID = id
-            monitors = []
+            // The monitors stay: the guest can send them just before the surface that they are on.
             updateFront()
         }
     }
@@ -225,18 +226,19 @@ public final class DisplayRenderer: DisplaySink, @unchecked Sendable {
 
     private func updateFront() {
         guard let primaryID, let surface = surfaces[primaryID] else { return }
-        var area = surface.bounds
-        // The surface can be larger than the only monitor.
-        if monitors.count == 1, let monitor = monitors.first, monitor.surfaceID == primaryID {
-            let visible = monitor.frame.intersection(area)
-            if !visible.isEmpty { area = visible }
+        var screens: [UInt32: Rect] = [:]
+        for monitor in monitors where monitor.surfaceID == primaryID {
+            // The surface can be larger than the monitors.
+            let visible = monitor.frame.intersection(surface.bounds)
+            if !visible.isEmpty { screens[monitor.id] = visible }
         }
-        let resized = front.withLock { front in
-            defer { front = Front(surface: surface, area: area) }
-            return front.area.width != area.width || front.area.height != area.height
+        if screens.isEmpty { screens = [0: surface.bounds] }
+        let changed = front.withLock { front in
+            defer { front = Front(surface: surface, screens: screens) }
+            return front.screens != screens
         }
         primaryChanged = true
-        if resized { notify(.resized(width: area.width, height: area.height)) }
+        if changed { notify(.screens(screens)) }
     }
 
     // MARK: Drawing
@@ -551,15 +553,16 @@ public final class DisplayRenderer: DisplaySink, @unchecked Sendable {
 
     // MARK: Presentation
 
-    /// Size of the visible picture in guest pixels, or nil before the first one.
-    public var size: (width: Int, height: Int)? {
-        front.withLock { $0.surface == nil ? nil : ($0.area.width, $0.area.height) }
-    }
+    /// The monitors on this display, in the pixels of its surface. Empty before the first picture.
+    public var screens: [UInt32: Rect] { front.withLock { $0.screens } }
 
-    /// Draws the picture on `target`, inside `viewport` and black around it. Returns the commands,
-    /// not committed yet.
-    public func present(on target: any MTLTexture, viewport: CGRect) -> (any MTLCommandBuffer)? {
-        let (surface, area) = front.withLock { ($0.surface, $0.area) }
+    /// Draws a monitor on `target`, inside `viewport` and black around it. Returns the commands, not
+    /// committed yet.
+    public func present(
+        _ screen: UInt32 = 0, on target: any MTLTexture, viewport: CGRect
+    ) -> (any MTLCommandBuffer)? {
+        let (surface, area) = front.withLock { ($0.surface, $0.screens[screen]) }
+        guard let area else { return nil }
         guard let view = surface?.view, let commands = queue.makeCommandBuffer() else { return nil }
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = target
@@ -584,16 +587,16 @@ public final class DisplayRenderer: DisplaySink, @unchecked Sendable {
         return commands
     }
 
-    /// The visible picture as opaque BGRA pixels.
-    public func snapshot() async -> (width: Int, height: Int, pixels: [UInt32])? {
-        guard let size else { return nil }
+    /// A monitor as opaque BGRA pixels.
+    public func snapshot(_ screen: UInt32 = 0) async -> (width: Int, height: Int, pixels: [UInt32])? {
+        guard let size = screens[screen] else { return nil }
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: Self.pixelFormat, width: size.width, height: size.height, mipmapped: false)
         descriptor.usage = .renderTarget
         descriptor.storageMode = .shared
         guard let texture = device.makeTexture(descriptor: descriptor),
               let commands = present(
-                on: texture, viewport: CGRect(x: 0, y: 0, width: size.width, height: size.height)) else { return nil }
+                screen, on: texture, viewport: CGRect(x: 0, y: 0, width: size.width, height: size.height)) else { return nil }
         await withCheckedContinuation { continuation in
             commands.addCompletedHandler { _ in continuation.resume() }
             commands.commit()

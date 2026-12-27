@@ -6,15 +6,19 @@ import SpiceClient
 import SpiceProtocol
 import SpiceRenderer
 
-/// Shows the guest and sends it keyboard and mouse.
+/// Shows a monitor of the guest and sends it keyboard and mouse.
 final class DisplayView: NSView {
     private let session: SessionModel
+    /// Which monitor.
+    private let number: Int
     private let metalLayer = CAMetalLayer()
     /// The guest pointer while it is captured: macOS hides its own.
     private let pointerLayer = CALayer()
     private var displayLink: CAMetalDisplayLink?
     private var needsFrame = false
+    /// In pixels, not points.
     private var geometry: DisplayGeometry?
+    private var backingScale: CGFloat = 2
     private var guestCursor: NSCursor?
     private var scrollRemainder: CGFloat = 0
     /// The window size chosen here, until the user picks another one.
@@ -27,15 +31,16 @@ final class DisplayView: NSView {
     private static let invisibleCursor = NSCursor(
         image: NSImage(size: NSSize(width: 1, height: 1), flipped: false) { _ in true }, hotSpot: .zero)
 
-    init(session: SessionModel) {
+    init(session: SessionModel, number: Int) {
         self.session = session
+        self.number = number
         super.init(frame: .zero)
         wantsLayer = true
         layerContentsRedrawPolicy = .never
         pointerLayer.isHidden = true
         pointerLayer.anchorPoint = .zero
         pointerLayer.actions = ["position": NSNull(), "contents": NSNull(), "bounds": NSNull(), "hidden": NSNull()]
-        session.display = self
+        session.attach(self, number)
     }
 
     @available(*, unavailable)
@@ -49,7 +54,7 @@ final class DisplayView: NSView {
     // MARK: Presentation
 
     override func makeBackingLayer() -> CALayer {
-        metalLayer.device = session.renderer?.device
+        metalLayer.device = MTLCreateSystemDefaultDevice()
         metalLayer.pixelFormat = .bgra8Unorm
         metalLayer.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
         metalLayer.framebufferOnly = true
@@ -81,7 +86,8 @@ final class DisplayView: NSView {
         addMonitor()
         updateGeometry()
         window.makeFirstResponder(self)
-        if session.guestSize != nil { guestResized() }
+        if guestSize != nil { guestResized() }
+        reportSize()
         if window.isKeyWindow { focusGained() }
     }
 
@@ -95,14 +101,29 @@ final class DisplayView: NSView {
         updateGeometry()
     }
 
+    private var guestSize: CGSize? { session.screens[number]?.size }
+
     private func updateGeometry() {
         let scale = window?.backingScaleFactor ?? 2
+        backingScale = scale
         metalLayer.contentsScale = scale
         let size = CGSize(width: (bounds.width * scale).rounded(), height: (bounds.height * scale).rounded())
         if size.width > 0, size.height > 0, metalLayer.drawableSize != size { metalLayer.drawableSize = size }
-        geometry = session.guestSize.flatMap { DisplayGeometry(guest: $0, container: bounds.size) }
+        geometry = guestSize.flatMap { DisplayGeometry(guest: $0, container: size) }
+        reportSize()
         pointerChanged()
         setNeedsFrame()
+    }
+
+    /// Tells the session how large the guest should be to fill this window.
+    func reportSize() {
+        // The main window takes first the size of the guest.
+        guard window != nil, number > 0 || hasShownGuest, bounds.width > 0, bounds.height > 0 else { return }
+        let scale = UserDefaults.standard.usesRetina ? backingScale : 1
+        // Guests round the width to 8 pixels: this way they all do it in the same direction.
+        session.windowResized(number, to: CGSize(
+            width: max(320, (bounds.width * scale / 8).rounded(.down) * 8),
+            height: max(200, (bounds.height * scale).rounded(.down))))
     }
 
     /// Asks for the current picture at the next refresh. The display link runs only while there is
@@ -112,25 +133,32 @@ final class DisplayView: NSView {
         displayLink?.isPaused = false
     }
 
-    func sessionChanged() {
-        metalLayer.device = session.renderer?.device
-    }
-
     func guestResized() {
         updateGeometry()
-        guard let window else { return }
-        // A guest changes resolution several times while it starts: follow it.
-        if !hasShownGuest || window.frame.size == automaticSize { showActualSize() }
-        if !hasShownGuest, session.opensFullScreen, !window.styleMask.contains(.fullScreen) {
+        guard let window, let guestSize else { return }
+        let isFirst = !hasShownGuest
+        hasShownGuest = true
+        // A guest changes resolution several times while it starts: follow it, unless it is the guest
+        // that follows the window.
+        // Wider than any monitor, it is what remains of several: Linux keeps it after the others are off.
+        let isLeftover = session.agentFeatures?.resolution == true && guestSize.width > guestSize.height * 2.4
+        if isFirst && number == 0 && !isLeftover || !session.guestFollowsWindow && (isFirst || window.frame.size == automaticSize) {
+            showActualSize()
+        }
+        if isFirst, number == 0, session.opensFullScreen, !window.styleMask.contains(.fullScreen) {
             window.toggleFullScreen(nil)
         }
-        hasShownGuest = true
+        reportSize()
     }
 
-    /// Resizes the window so that a guest pixel is a point, or as close as the screen allows.
+    /// Resizes the window so that a guest pixel is a point, or a pixel of the screen if the user wants
+    /// so, or as close as the screen allows.
     func showActualSize() {
-        guard let window, let guest = session.guestSize, !window.styleMask.contains(.fullScreen),
+        guard let window, var guest = guestSize, !window.styleMask.contains(.fullScreen),
               let screen = window.screen ?? .main else { return }
+        if UserDefaults.standard.usesRetina {
+            guest = CGSize(width: guest.width / backingScale, height: guest.height / backingScale)
+        }
         let extra = CGSize(width: window.frame.width - bounds.width, height: window.frame.height - bounds.height)
         let available = CGSize(
             width: screen.visibleFrame.width - extra.width, height: screen.visibleFrame.height - extra.height)
@@ -150,8 +178,9 @@ final class DisplayView: NSView {
     // MARK: Pointer
 
     func pointerChanged() {
-        let pointer = session.pointer
-        let scale = geometry?.scale ?? 1
+        let pointer = session.pointer(on: number)
+        // Points for each pixel of the guest.
+        let scale = (geometry?.scale ?? 1) / backingScale
         let image = pointer.shape.flatMap(Self.image)
         if let image, let shape = pointer.shape, pointer.visible {
             let size = NSSize(width: CGFloat(shape.width) * scale, height: CGFloat(shape.height) * scale)
@@ -173,8 +202,8 @@ final class DisplayView: NSView {
         pointerLayer.contents = image
         pointerLayer.bounds = CGRect(x: 0, y: 0, width: CGFloat(shape.width) * scale, height: CGFloat(shape.height) * scale)
         pointerLayer.position = CGPoint(
-            x: geometry.frame.minX + CGFloat(pointer.position.x - shape.hotSpot.x) * scale,
-            y: geometry.frame.minY + CGFloat(pointer.position.y - shape.hotSpot.y) * scale)
+            x: geometry.frame.minX / backingScale + CGFloat(pointer.position.x - shape.hotSpot.x) * scale,
+            y: geometry.frame.minY / backingScale + CGFloat(pointer.position.y - shape.hotSpot.y) * scale)
         pointerLayer.isHidden = false
         updateCapture()
     }
@@ -192,21 +221,24 @@ final class DisplayView: NSView {
     override func resetCursorRects() {
         guard session.state == .connected, let geometry else { return }
         if session.mouseMode == .client {
-            addCursorRect(geometry.frame, cursor: guestCursor ?? Self.invisibleCursor)
+            let frame = geometry.frame.applying(CGAffineTransform(scaleX: 1 / backingScale, y: 1 / backingScale))
+            addCursorRect(frame, cursor: guestCursor ?? Self.invisibleCursor)
         }
     }
 
     /// Locks or frees the macOS pointer according to the state of the session.
     private func updateCapture() {
-        let captured = session.isPointerCaptured
+        let captured = isCaptured
         guard captured != isHidingCursor else { return }
         isHidingCursor = captured
         CGAssociateMouseAndMouseCursorPosition(captured ? 0 : 1)
         if captured { NSCursor.hide() } else { NSCursor.unhide() }
     }
 
+    private var isCaptured: Bool { session.capturingScreen == number }
+
     private func setCaptured(_ captured: Bool) {
-        session.isPointerCaptured = captured
+        if captured { session.capturingScreen = number } else if isCaptured { session.capturingScreen = nil }
         updateCapture()
     }
 
@@ -221,6 +253,7 @@ final class DisplayView: NSView {
 
     @objc private func focusGained() {
         sendLocks(NSEvent.modifierFlags)
+        session.offerClipboard()
     }
 
     @objc private func focusLost() {
@@ -280,10 +313,12 @@ final class DisplayView: NSView {
 
     override func flagsChanged(with event: NSEvent) {
         if event.keyCode == kVK_CapsLock { return sendLocks(event.modifierFlags) }
+        // Control and Command come a moment before the key that pastes.
+        if !event.modifierFlags.isDisjoint(with: [.control, .command]) { session.offerClipboard() }
         guard let mask = Self.modifierMasks[Int(event.keyCode)], let code = scancode(event) else { return }
         session.input?.key(code, down: event.modifierFlags.rawValue & mask != 0)
         let release: NSEvent.ModifierFlags = [.control, .option]
-        if session.isPointerCaptured, event.modifierFlags.intersection([.control, .option, .command, .shift]) == release {
+        if isCaptured, event.modifierFlags.intersection([.control, .option, .command, .shift]) == release {
             releaseInput()
         }
     }
@@ -307,14 +342,18 @@ final class DisplayView: NSView {
     private func motion(_ event: NSEvent) {
         if session.mouseMode == .client {
             guard let geometry else { return }
-            session.input?.move(to: geometry.guestPoint(at: convert(event.locationInWindow, from: nil)))
-        } else if session.isPointerCaptured {
+            let location = convert(event.locationInWindow, from: nil)
+            session.input?.move(
+                to: geometry.guestPoint(at: CGPoint(x: location.x * backingScale, y: location.y * backingScale)),
+                display: session.inputDisplay(number))
+        } else if isCaptured {
             session.input?.move(dx: Int(event.deltaX), dy: Int(event.deltaY))
         }
     }
 
     private func press(_ button: MouseButton, _ event: NSEvent) {
-        if session.mouseMode != .client, !session.isPointerCaptured {
+        session.offerClipboard()
+        if session.mouseMode != .client, !isCaptured {
             // The first click only takes the pointer.
             if session.state == .connected { setCaptured(true) }
             return
@@ -324,7 +363,7 @@ final class DisplayView: NSView {
     }
 
     private func release(_ button: MouseButton, _ event: NSEvent) {
-        guard session.mouseMode == .client || session.isPointerCaptured else { return }
+        guard session.mouseMode == .client || isCaptured else { return }
         motion(event)
         session.input?.button(button, down: false)
     }
@@ -362,10 +401,11 @@ extension DisplayView: @MainActor CAMetalDisplayLinkDelegate {
         }
         needsFrame = false
         let texture = update.drawable.texture
-        let guest = session.renderer?.size.map { CGSize(width: $0.width, height: $0.height) }
-        guard let guest,
-              let geometry = DisplayGeometry(guest: guest, container: CGSize(width: texture.width, height: texture.height)),
-              let commands = session.renderer?.present(on: texture, viewport: geometry.frame) else { return }
+        guard let (renderer, monitor) = session.renderer(number), let area = renderer.screens[monitor],
+              let geometry = DisplayGeometry(
+                guest: CGSize(width: area.width, height: area.height),
+                container: CGSize(width: texture.width, height: texture.height)),
+              let commands = renderer.present(monitor, on: texture, viewport: geometry.frame) else { return }
         commands.present(update.drawable)
         commands.commit()
     }

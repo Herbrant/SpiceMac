@@ -2,14 +2,20 @@ import CoreGraphics
 import SpiceProtocol
 
 /// Places the guest picture in a view: as large as possible, centered, with its proportions.
-/// Works in any unit with the origin at the top left.
+/// `container` is in the pixels of the screen, with the origin at the top left.
 public struct DisplayGeometry: Equatable, Sendable {
     public let guest: CGSize
     public let frame: CGRect
 
     public init?(guest: CGSize, container: CGSize) {
         guard guest.width > 0, guest.height > 0, container.width > 0, container.height > 0 else { return nil }
-        let scale = min(container.width / guest.width, container.height / guest.height)
+        var scale = min(container.width / guest.width, container.height / guest.height)
+        // Guests round their resolution, usually to 8 pixels: a thin border is better than a blurred
+        // picture.
+        let whole = scale.rounded(.down)
+        if whole >= 1, min(container.width - guest.width * whole, container.height - guest.height * whole) < 8 * whole {
+            scale = whole
+        }
         let size = CGSize(width: (guest.width * scale).rounded(), height: (guest.height * scale).rounded())
         self.guest = guest
         frame = CGRect(

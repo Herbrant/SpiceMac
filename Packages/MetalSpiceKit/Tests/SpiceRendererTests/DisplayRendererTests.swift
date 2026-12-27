@@ -61,7 +61,7 @@ struct DisplayRendererTests {
         try await expect { x, y in
             (1 ... 2 ~= x && 1 ... 2 ~= y) || (x >= 6 && y >= 6) ? Self.red : Self.black
         }
-        #expect(events.list.withLock { $0 } == [.resized(width: 8, height: 8), .frame])
+        #expect(events.list.withLock { $0 } == [.screens([0: Self.whole]), .frame])
     }
 
     @Test func copyPlacesSourceArea() async throws {
@@ -193,10 +193,35 @@ struct DisplayRendererTests {
         try await expect(Self.gradient)
     }
 
-    @Test func singleMonitorCropsTheSurface() async throws {
-        let frame = Rect(x: 2, y: 2, width: 4, height: 3)
-        try renderer.handle(.monitors([Monitor(id: 0, surfaceID: 0, frame: frame)]))
-        #expect(renderer.size ?? (0, 0) == (4, 3))
+    @Test func monitorsShowPartsOfTheSurface() async throws {
+        let image = Self.image(8, 8, Self.gradient)
+        try renderer.handle(.copy(ImageCopy(base: Self.base(Self.whole), image: image, source: Self.whole)))
+        let left = Rect(x: 0, y: 0, width: 3, height: 8), right = Rect(x: 3, y: 2, width: 5, height: 4)
+        try renderer.handle(.monitors([
+            Monitor(id: 0, surfaceID: 0, frame: left), Monitor(id: 2, surfaceID: 0, frame: right),
+            Monitor(id: 3, surfaceID: 0, frame: Rect(x: 8, y: 0, width: 8, height: 8)),
+        ]))
+        renderer.flush()
+        #expect(renderer.screens == [0: left, 2: right])
+        for (id, area) in [0: left, 2: right] as [UInt32: Rect] {
+            let expected = (area.top ..< area.bottom).flatMap { y in
+                (area.left ..< area.right).map { Self.gradient($0, y) }
+            }
+            #expect(await renderer.snapshot(id)?.pixels == expected)
+        }
+        #expect(await renderer.snapshot(3) == nil)
+    }
+
+    /// A guest that turns a monitor off sends the new list first and the smaller surface later.
+    @Test func monitorsSurviveANewSurface() throws {
+        let monitor = Rect(x: 0, y: 0, width: 4, height: 4)
+        try renderer.handle(.monitors([Monitor(id: 0, surfaceID: 0, frame: monitor)]))
+        try renderer.handle(.surfaceDestroy(id: 0))
+        try renderer.handle(.surfaceCreate(id: 0, width: 6, height: 5, primary: true))
+        #expect(renderer.screens == [0: monitor])
+        // One that is not on the surface any more does not hide the picture.
+        try renderer.handle(.monitors([Monitor(id: 0, surfaceID: 0, frame: Rect(x: 6, y: 0, width: 4, height: 4))]))
+        #expect(renderer.screens == [0: Rect(x: 0, y: 0, width: 6, height: 5)])
     }
 
     @Test func unsupportedFeaturesAreReportedOnce() throws {

@@ -13,6 +13,8 @@ public final class InputSender: Sendable {
         var buttons: UInt16 = 0
         var motion = Point(x: 0, y: 0)
         var position: Point?
+        /// The monitor that `position` refers to.
+        var display: UInt8 = 0
         var pressedKeys: Set<UInt16> = []
     }
 
@@ -71,10 +73,12 @@ public final class InputSender: Sendable {
         }
     }
 
-    /// Absolute position in guest pixels, for the client mouse mode.
-    public func move(to position: Point) {
+    /// Absolute position on a monitor of the guest, for the client mouse mode. `display` is the number
+    /// of the display channel or, when there is only one, of the monitor.
+    public func move(to position: Point, display: UInt8 = 0) {
         state.withLock { state in
             state.position = position
+            state.display = display
             Self.flushMotion(&state)
         }
     }
@@ -131,11 +135,12 @@ public final class InputSender: Sendable {
             state.pendingMotions += 1
         }
         if let position = state.position {
+            let display = state.display
             link.send(ClientMessage.Inputs.mousePosition) {
                 $0.write(UInt32(clamping: position.x))
                 $0.write(UInt32(clamping: position.y))
                 $0.write(buttons)
-                $0.write(UInt8(0))
+                $0.write(display)
             }
             state.position = nil
             state.pendingMotions += 1

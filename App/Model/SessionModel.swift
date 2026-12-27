@@ -5,7 +5,13 @@ import SpiceProtocol
 import SpiceRenderer
 import Synchronization
 
-/// One virtual machine window.
+/// A window shows one monitor of a virtual machine. Number 0 is the main one.
+nonisolated struct ScreenID: Codable, Hashable {
+    let session: UUID
+    let number: Int
+}
+
+/// One virtual machine, with a window for each of its monitors.
 @Observable
 final class SessionModel: Identifiable {
     enum State: Equatable {
@@ -17,78 +23,120 @@ final class SessionModel: Identifiable {
         case disconnected
     }
 
+    /// A monitor that the guest shows now.
+    struct Screen: Equatable {
+        let channel: UInt8
+        /// Its identifier in the display channel.
+        let monitor: UInt32
+        /// Its place on the surface of the channel.
+        let area: Rect
+
+        var size: CGSize { CGSize(width: area.width, height: area.height) }
+    }
+
+    /// The most that a graphics card of QEMU has.
+    private static let maximumMonitors = 4
+    /// The window has this size for a while before the guest is asked to follow it.
+    private static let resizeDelay: Duration = .milliseconds(300)
+
     nonisolated let id = UUID()
     private(set) var state = State.connecting
     private(set) var title: String
-    private(set) var pointer = PointerState()
     private(set) var mouseMode = MouseMode.server
-    private(set) var guestSize: CGSize?
+    private(set) var screens: [Int: Screen] = [:]
+    /// The monitors that have a window.
+    private(set) var openScreens: Set<Int> = [0]
+    /// What the agent in the guest can do, nil without one.
+    private(set) var agentFeatures: GuestAgent.Features?
     private(set) var unsupportedFeatures: [String] = []
-    /// The pointer is locked in the window, in server mouse mode.
-    var isPointerCaptured = false
+    /// The window that has locked the pointer, in server mouse mode.
+    var capturingScreen: Int?
 
-    @ObservationIgnored private(set) var renderer: DisplayRenderer?
     @ObservationIgnored private(set) var input: InputSender?
-    /// The view that shows the picture.
-    @ObservationIgnored weak var display: DisplayView?
+    @ObservationIgnored private var renderers: [UInt8: DisplayRenderer] = [:]
+    @ObservationIgnored private var monitors: [UInt8: [UInt32: Rect]] = [:]
+    @ObservationIgnored private var pointers: [UInt8: PointerState] = [:]
+    @ObservationIgnored private let views = NSMapTable<NSNumber, DisplayView>.strongToWeakObjects()
     @ObservationIgnored private var info: ConnectionInfo
     @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private var agent: GuestAgent?
+    @ObservationIgnored private var clipboard: ClipboardSharing?
+    /// Sizes for the guest, one for each window.
+    @ObservationIgnored private var windowSizes: [Int: CGSize] = [:]
+    @ObservationIgnored private var requestedMonitors: [Rect?] = []
+    @ObservationIgnored private var resizing: Task<Void, Never>?
 
     var opensFullScreen: Bool { info.fullScreen }
+    var isPointerCaptured: Bool { capturingScreen != nil }
+    /// The resolution of the guest is that of the window.
+    var guestFollowsWindow: Bool { agentFeatures?.resolution == true && UserDefaults.standard.resizesGuest }
 
     init(info: ConnectionInfo) {
         self.info = info
         title = info.title ?? info.host
     }
 
+    // MARK: Connection
+
     func connect(password: String? = nil) {
         if let password { info.password = password }
-        task?.cancel()
+        let previous = task
+        previous?.cancel()
         state = .connecting
-        pointer = PointerState()
         mouseMode = .server
         unsupportedFeatures = []
+        capturingScreen = nil
+        pointers = [:]
+        renderers = [:]
+        monitors = [:]
+        agentLost()
 
-        let frames = FrameSignal { [weak self] in self?.display?.setNeedsFrame() }
-        let renderer: DisplayRenderer
-        do {
-            renderer = try DisplayRenderer { [weak self] event in
+        let session = SpiceSession(info: info) { [weak self] channel in
+            let frames = FrameSignal { [weak self] in self?.frameReady(channel) }
+            let renderer = try DisplayRenderer { [weak self] event in
                 if event == .frame { return frames.raise() }
-                Task { @MainActor in self?.handle(event) }
+                Task { @MainActor in self?.handle(event, channel) }
             }
-        } catch {
-            state = .failed(ErrorText.describe(error, info: info), wasConnected: false)
-            return
+            Task { @MainActor in self?.add(renderer, channel) }
+            return renderer
         }
-        let session = SpiceSession(info: info, display: renderer)
-        self.renderer = renderer
         input = session.input
-        display?.sessionChanged()
-        task = Task { [weak self] in await self?.run(session) }
+        agent = session.agent
+        clipboard = ClipboardSharing(agent: session.agent)
+        clipboard?.isEnabled = UserDefaults.standard.sharesClipboard
+        task = Task { [weak self] in
+            await previous?.value
+            await self?.run(session)
+        }
     }
 
     func disconnect() {
         task?.cancel()
-        task = nil
-        isPointerCaptured = false
+        capturingScreen = nil
+        agentLost()
         state = .disconnected
     }
 
-    func sendControlAltDelete() {
-        for code in KeyMap.controlAltDelete { input?.key(code, down: true) }
-        for code in KeyMap.controlAltDelete.reversed() { input?.key(code, down: false) }
+    func close() {
+        disconnect()
+        openScreens = []
     }
 
     private func run(_ session: SpiceSession) async {
+        guard !Task.isCancelled else { return }
         let events = Task { [weak self] in
-            for await event in session.events { self?.handle(event) }
+            for await event in session.events {
+                guard !Task.isCancelled else { return }
+                self?.handle(event)
+            }
         }
         defer { events.cancel() }
         do {
             try await session.run()
         } catch {
             guard !Task.isCancelled else { return }
-            isPointerCaptured = false
+            capturingScreen = nil
+            agentLost()
             if error as? SessionError == .authenticationFailed, info.proxy == nil {
                 state = .needsPassword(retry: !(info.password ?? "").isEmpty)
             } else {
@@ -101,27 +149,177 @@ final class SessionModel: Identifiable {
         switch event {
         case .connected:
             state = .connected
-            display?.takeFocus()
+            (keyView ?? view(0))?.takeFocus()
+            requestMonitors()
         case .name(let name): if info.title == nil { title = name }
         case .mouseMode(let mode):
             mouseMode = mode
-            if mode == .client { isPointerCaptured = false }
-            display?.pointerChanged()
-        case .pointer(let pointer):
-            self.pointer = pointer
-            display?.pointerChanged()
+            if mode == .client { capturingScreen = nil }
+            allViews.forEach { $0.pointerChanged() }
+        case .pointer(let pointer, let channel):
+            pointers[channel] = pointer
+            for (number, screen) in screens where screen.channel == channel { view(number)?.pointerChanged() }
         case .keyboardLocks: break
+        case .agent(let event):
+            clipboard?.handle(event)
+            switch event {
+            case .started(let features):
+                agentFeatures = features
+                requestedMonitors = []
+                requestMonitors()
+                if keyView != nil { clipboard?.offer() }
+            case .stopped: agentLost()
+            default: break
+            }
         }
     }
 
-    private func handle(_ event: RendererEvent) {
+    private func agentLost() {
+        resizing?.cancel()
+        agentFeatures = nil
+        requestedMonitors = []
+    }
+
+    // MARK: Picture
+
+    private func add(_ renderer: DisplayRenderer, _ channel: UInt8) {
+        renderers[channel] = renderer
+        updateScreens()
+    }
+
+    private func handle(_ event: RendererEvent, _ channel: UInt8) {
         switch event {
         case .frame: break
-        case .resized(let width, let height):
-            guestSize = CGSize(width: width, height: height)
-            display?.guestResized()
+        case .screens(let list):
+            monitors[channel] = list
+            updateScreens()
         case .unsupported(let feature): unsupportedFeatures.append(feature)
         }
+    }
+
+    /// Numbers the monitors: those of the only graphics card or, when there are several as in Windows
+    /// guests, the first one of each.
+    private func updateScreens() {
+        var list: [Int: Screen] = [:]
+        if renderers.count > 1 {
+            for (number, channel) in renderers.keys.sorted().enumerated() {
+                guard let (monitor, area) = monitors[channel]?.min(by: { $0.key < $1.key }) else { continue }
+                list[number] = Screen(channel: channel, monitor: monitor, area: area)
+            }
+        } else if let channel = renderers.keys.first {
+            for (monitor, area) in monitors[channel] ?? [:] {
+                list[Int(monitor)] = Screen(channel: channel, monitor: monitor, area: area)
+            }
+        }
+        guard list != screens else { return }
+        let changed = Set(list.keys).union(screens.keys).filter { list[$0]?.size != screens[$0]?.size }
+        screens = list
+        for number in changed { view(number)?.guestResized() }
+        allViews.forEach { $0.pointerChanged(); $0.setNeedsFrame() }
+    }
+
+    private func frameReady(_ channel: UInt8) {
+        for (number, screen) in screens where screen.channel == channel { view(number)?.setNeedsFrame() }
+    }
+
+    /// What draws a monitor, and its identifier there.
+    func renderer(_ number: Int) -> (DisplayRenderer, UInt32)? {
+        guard let screen = screens[number], let renderer = renderers[screen.channel] else { return nil }
+        return (renderer, screen.monitor)
+    }
+
+    /// The pointer of the guest, with its position on a monitor.
+    func pointer(on number: Int) -> PointerState {
+        guard let screen = screens[number], var pointer = pointers[screen.channel] else { return PointerState() }
+        pointer.position.x -= screen.area.left
+        pointer.position.y -= screen.area.top
+        return pointer
+    }
+
+    /// The number that the server gives to a monitor in the messages of the mouse.
+    func inputDisplay(_ number: Int) -> UInt8 {
+        guard let screen = screens[number] else { return 0 }
+        return screen.channel == 0 ? UInt8(clamping: screen.monitor) : screen.channel
+    }
+
+    // MARK: Windows
+
+    func attach(_ view: DisplayView, _ number: Int) {
+        views.setObject(view, forKey: NSNumber(value: number))
+    }
+
+    private func view(_ number: Int) -> DisplayView? { views.object(forKey: NSNumber(value: number)) }
+    private var allViews: [DisplayView] { openScreens.compactMap(view) }
+
+    /// The one with the keyboard.
+    var keyView: DisplayView? { allViews.first { $0.window?.isKeyWindow == true } }
+
+    /// The monitors that can have a window, besides the main one.
+    var otherScreens: Range<Int> {
+        if agentFeatures?.resolution != true { return 1 ..< max(1, (screens.keys.max() ?? 0) + 1) }
+        return 1 ..< (renderers.count > 1 ? renderers.count : Self.maximumMonitors)
+    }
+
+    func openScreen(_ number: Int) {
+        openScreens.insert(number)
+    }
+
+    func closeScreen(_ number: Int) {
+        guard openScreens.remove(number) != nil else { return }
+        windowSizes[number] = nil
+        requestMonitors()
+    }
+
+    /// `size` is what the guest should have to fill the window.
+    func windowResized(_ number: Int, to size: CGSize) {
+        guard openScreens.contains(number), windowSizes[number] != size else { return }
+        windowSizes[number] = size
+        resizing?.cancel()
+        resizing = Task {
+            try? await Task.sleep(for: Self.resizeDelay)
+            if !Task.isCancelled { requestMonitors() }
+        }
+    }
+
+    /// Asks the guest for one monitor for each window, side by side.
+    private func requestMonitors() {
+        guard state == .connected, agentFeatures?.resolution == true, let agent, let last = openScreens.max() else { return }
+        // Without the resolution that follows the window, only the number of monitors matters.
+        if !guestFollowsWindow, openScreens == Set(screens.keys) { return }
+        var list: [Rect?] = []
+        var x = 0
+        for number in 0 ... last {
+            guard openScreens.contains(number) else {
+                list.append(nil)
+                continue
+            }
+            let current = screens[number]?.size
+            // A window without a size has just opened: it will say it soon.
+            guard let size = guestFollowsWindow ? windowSizes[number] : current ?? windowSizes[number] else { return }
+            list.append(Rect(x: x, y: 0, width: Int(size.width), height: Int(size.height)))
+            x += Int(size.width)
+        }
+        guard list != requestedMonitors else { return }
+        requestedMonitors = list
+        agent.setMonitors(list)
+    }
+
+    // MARK: Requests
+
+    func preferencesChanged() {
+        clipboard?.isEnabled = UserDefaults.standard.sharesClipboard
+        allViews.forEach { $0.reportSize() }
+        requestMonitors()
+    }
+
+    /// The user is about to do something in the guest: it must know what can be pasted.
+    func offerClipboard() {
+        clipboard?.offer()
+    }
+
+    func sendControlAltDelete() {
+        for code in KeyMap.controlAltDelete { input?.key(code, down: true) }
+        for code in KeyMap.controlAltDelete.reversed() { input?.key(code, down: false) }
     }
 }
 

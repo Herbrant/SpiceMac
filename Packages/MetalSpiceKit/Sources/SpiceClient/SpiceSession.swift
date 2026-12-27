@@ -19,8 +19,10 @@ public enum SessionEvent: Sendable {
     case connected
     case name(String)
     case mouseMode(MouseMode)
-    case pointer(PointerState)
+    /// The pointer of one display channel, with its position on the surface of that channel.
+    case pointer(PointerState, channel: UInt8)
     case keyboardLocks(KeyboardLocks)
+    case agent(GuestAgent.Event)
 }
 
 /// A connection to a virtual machine. Create a new one to reconnect.
@@ -30,44 +32,58 @@ public final class SpiceSession: Sendable {
     private static let imageCachePixels: Int64 = 32 << 20
     /// The best first. The others need a decoder that macOS does not have.
     private static let videoCodecs: [VideoCodec] = [.h265, .h264, .motionJPEG]
+    /// Graphics cards of a guest: more than anyone has, few enough to open them all.
+    private static let maximumDisplays = 16
 
     public let input = InputSender()
+    public let agent = GuestAgent()
     public let events: AsyncStream<SessionEvent>
 
     private let info: ConnectionInfo
-    private let display: any DisplaySink
+    private let makeDisplay: @Sendable (UInt8) throws -> (any DisplaySink)?
     private let compression: ImageCompression?
     /// Sees every message of the display channel, and nil at the end of each batch.
     private let record: (@Sendable (Message?) -> Void)?
     private let clock = MultimediaClock()
     private let emit: AsyncStream<SessionEvent>.Continuation
 
-    public convenience init(info: ConnectionInfo, display: any DisplaySink) {
-        self.init(info: info, display: display, compression: nil)
+    /// `makeDisplay` gives what draws a display channel. There is one channel for each graphics card
+    /// of the guest, usually only number 0.
+    public convenience init(info: ConnectionInfo, makeDisplay: @escaping @Sendable (UInt8) throws -> any DisplaySink) {
+        self.init(info: info, compression: nil, record: nil, makeDisplay: makeDisplay)
     }
 
-    /// `compression` is what to ask for the images. Nil leaves the choice to the server, which by
-    /// default uses QUIC for photographs and GLZ for the rest: less data than LZ, as fast to decode.
-    package init(
-        info: ConnectionInfo, display: any DisplaySink, compression: ImageCompression?,
+    /// Shows only the first graphics card. `compression` is what to ask for the images. Nil leaves the
+    /// choice to the server, which by default uses QUIC for photographs and GLZ for the rest: less
+    /// data than LZ, as fast to decode.
+    package convenience init(
+        info: ConnectionInfo, display: any DisplaySink, compression: ImageCompression? = nil,
         record: (@Sendable (Message?) -> Void)? = nil
+    ) {
+        self.init(info: info, compression: compression, record: record) { $0 == 0 ? display : nil }
+    }
+
+    private init(
+        info: ConnectionInfo, compression: ImageCompression?, record: (@Sendable (Message?) -> Void)?,
+        makeDisplay: @escaping @Sendable (UInt8) throws -> (any DisplaySink)?
     ) {
         self.record = record
         self.info = info
-        self.display = display
+        self.makeDisplay = makeDisplay
         self.compression = compression
         (events, emit) = AsyncStream.makeStream()
     }
 
     private struct ChannelList: Sendable {
         let connectionID: UInt32
-        let channels: [ChannelType: UInt8]
+        let channels: [ChannelType: Set<UInt8>]
     }
 
     /// Runs the session until it fails, the server closes it or the task is cancelled.
     public func run() async throws {
         defer {
             input.attach(nil)
+            agent.detach()
             emit.finish()
         }
         let main = try await ChannelLink.open(
@@ -103,8 +119,10 @@ public final class SpiceSession: Sendable {
                 let supported = MouseMode(rawValue: UInt16(truncatingIfNeeded: try reader.read(UInt32.self)))
                 let current = MouseMode(rawValue: UInt16(truncatingIfNeeded: try reader.read(UInt32.self)))
                 updateMouseMode(link, supported: supported, current: current)
-                _ = try reader.bytes(8) // State of the guest agent.
+                let hasAgent = try reader.read(UInt32.self) != 0
+                agent.attach(link, tokens: try reader.read())
                 clock.set(try reader.read())
+                if hasAgent { agent.start() }
                 link.send(ClientMessage.Main.attachChannels)
             case .multiMediaTime: clock.set(try reader.read())
             case .mouseMode:
@@ -116,16 +134,23 @@ public final class SpiceSession: Sendable {
                 let entries = try reader.array(count: count, elementSize: 2) {
                     (try $0.read(UInt8.self), try $0.read(UInt8.self))
                 }
-                var ids: [ChannelType: UInt8] = [:]
+                var ids: [ChannelType: Set<UInt8>] = [:]
                 for (type, id) in entries {
                     guard let type = ChannelType(rawValue: type) else { continue }
-                    ids[type] = min(ids[type] ?? .max, id)
+                    ids[type, default: []].insert(id)
                 }
                 channels(ChannelList(connectionID: connectionID, channels: ids))
             case .name:
                 let size = Int(try reader.read(UInt32.self))
                 let name = String(decoding: try reader.bytes(size).prefix { $0 != 0 }, as: UTF8.self)
                 if !name.isEmpty { emit.yield(.name(name)) }
+            case .agentConnected: agent.start()
+            case .agentConnectedTokens: agent.start(tokens: try reader.read())
+            case .agentDisconnected:
+                agent.stop()
+                emit.yield(.agent(.stopped))
+            case .agentToken: agent.addTokens(try reader.read())
+            case .agentData: try agent.receive(message.body) { emit.yield(.agent($0)) }
             case .migrateBegin, .migrateSwitchHost: throw SessionError.migrated
             default: break
             }
@@ -143,31 +168,48 @@ public final class SpiceSession: Sendable {
     // MARK: Other channels
 
     private func runChannels(_ list: ChannelList) async throws {
-        func open(_ type: ChannelType, _ capabilities: [Int] = []) async throws -> ChannelLink? {
-            guard let id = list.channels[type] else { return nil }
-            return try await ChannelLink.open(
-                type, id: id, connectionID: list.connectionID, capabilities: capabilities, info: info)
+        var displays: [UInt8: any DisplaySink] = [:]
+        for id in (list.channels[.display] ?? []).sorted().prefix(Self.maximumDisplays) {
+            displays[id] = try makeDisplay(id)
         }
         // At the same time: each one costs several round trips.
-        async let displayLink = open(.display, ([
-            .sizedStream, .monitorsConfig, .streamReport, .lz4Compression, .multiCodec, .codecMJPEG, .codecH264,
-            .codecH265,
-        ] as [DisplayCapability]).map(\.rawValue))
-        async let inputsLink = open(.inputs)
-        async let cursorLink = open(.cursor)
-        let links = try await (display: displayLink, inputs: inputsLink, cursor: cursorLink)
+        let links = try await withThrowingTaskGroup(of: ChannelLink.self) { group in
+            func open(_ type: ChannelType, _ id: UInt8, _ capabilities: [DisplayCapability] = []) {
+                group.addTask {
+                    try await ChannelLink.open(
+                        type, id: id, connectionID: list.connectionID, capabilities: capabilities.map(\.rawValue),
+                        info: self.info)
+                }
+            }
+            for id in displays.keys {
+                open(.display, id, [
+                    .sizedStream, .monitorsConfig, .streamReport, .lz4Compression, .multiCodec, .codecMJPEG,
+                    .codecH264, .codecH265,
+                ])
+                // Each graphics card has its own pointer.
+                if list.channels[.cursor]?.contains(id) == true { open(.cursor, id) }
+            }
+            if let id = list.channels[.inputs]?.min() { open(.inputs, id) }
+            return try await group.reduce(into: []) { $0.append($1) }
+        }
         emit.yield(.connected)
 
         try await withThrowingTaskGroup(of: Void.self) { group in
-            if let link = links.display { group.addTask { try await self.runDisplay(link) } }
-            if let link = links.inputs { group.addTask { try await self.runInputs(link) } }
-            if let link = links.cursor { group.addTask { try await self.runCursor(link) } }
+            for link in links {
+                switch link.type {
+                case .display:
+                    guard let display = displays[link.id] else { continue }
+                    group.addTask { try await self.runDisplay(link, display) }
+                case .cursor: group.addTask { try await self.runCursor(link) }
+                default: group.addTask { try await self.runInputs(link) }
+                }
+            }
             defer { group.cancelAll() }
             try await group.next()
         }
     }
 
-    private func runDisplay(_ link: ChannelLink) async throws {
+    private func runDisplay(_ link: ChannelLink, _ display: any DisplaySink) async throws {
         link.send(ClientMessage.Display.initialize) {
             $0.write(UInt8(1))
             $0.write(Self.imageCachePixels)
@@ -259,7 +301,7 @@ public final class SpiceSession: Sendable {
                 cache = [:]
                 return
             }
-            emit.yield(.pointer(pointer))
+            emit.yield(.pointer(pointer, channel: link.id))
         }
     }
 }

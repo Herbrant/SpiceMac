@@ -22,6 +22,7 @@ public struct CapabilitySet: Sendable, Equatable {
 
     public func contains(_ capability: CommonCapability) -> Bool { contains(capability.rawValue) }
     public func contains(_ capability: DisplayCapability) -> Bool { contains(capability.rawValue) }
+    public func contains(_ capability: AgentCapability) -> Bool { contains(capability.rawValue) }
 }
 
 /// First bytes in both directions on every channel.
