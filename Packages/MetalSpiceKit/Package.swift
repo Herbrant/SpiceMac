@@ -15,7 +15,7 @@ let package = Package(
         .testTarget(name: "SpiceProtocolTests", dependencies: ["SpiceProtocol"], resources: [.copy("Fixtures")]),
         .testTarget(name: "SpiceTransportTests", dependencies: ["SpiceTransport"]),
         .testTarget(name: "SpiceClientTests", dependencies: ["SpiceClient", "SpiceRenderer"]),
-        .testTarget(name: "SpiceRendererTests", dependencies: ["SpiceRenderer"]),
+        .testTarget(name: "SpiceRendererTests", dependencies: ["SpiceRenderer"], resources: [.copy("Fixtures")]),
     ],
     swiftLanguageModes: [.v6]
 )

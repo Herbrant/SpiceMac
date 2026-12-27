@@ -1,6 +1,4 @@
-import CoreGraphics
 import Foundation
-import ImageIO
 import Metal
 import SpiceProtocol
 import Synchronization
@@ -59,7 +57,7 @@ struct DisplayRendererTests {
     @Test func fillHonorsClipAndBounds() async throws {
         let clip = Clip.rects([Rect(x: 1, y: 1, width: 2, height: 2), Rect(x: 6, y: 6, width: 10, height: 10)])
         try renderer.handle(.fill(
-            Self.base(Rect(x: -5, y: -5, width: 50, height: 50), clip: clip), .solid(Self.red), .put, hasMask: false))
+            Self.base(Rect(x: -5, y: -5, width: 50, height: 50), clip: clip), .solid(Self.red), .brush, nil))
         try await expect { x, y in
             (1 ... 2 ~= x && 1 ... 2 ~= y) || (x >= 6 && y >= 6) ? Self.red : Self.black
         }
@@ -75,14 +73,14 @@ struct DisplayRendererTests {
     }
 
     @Test func rasterOperations() async throws {
-        try renderer.handle(.fill(Self.base(Self.whole), .solid(0x0F0F0F), .put, hasMask: false))
+        try renderer.handle(.fill(Self.base(Self.whole), .solid(0x0F0F0F), .brush, nil))
         try renderer.handle(.fill(
-            Self.base(Rect(x: 0, y: 0, width: 4, height: 8)), .solid(0xFF00FF), .xor, hasMask: false))
+            Self.base(Rect(x: 0, y: 0, width: 4, height: 8)), .solid(0xFF00FF), .brush ^ .destination, nil))
         try renderer.handle(.fill(
-            Self.base(Rect(x: 4, y: 0, width: 4, height: 4)), .none, .inverse, hasMask: false))
+            Self.base(Rect(x: 4, y: 0, width: 4, height: 4)), .none, ~.destination, nil))
         try renderer.handle(.copy(ImageCopy(
             base: Self.base(Rect(x: 4, y: 4, width: 4, height: 4)), image: Self.image(4, 4) { _, _ in 0x3C3C3C },
-            source: Rect(x: 0, y: 0, width: 4, height: 4), operation: [.and, .inverseSource])))
+            source: Rect(x: 0, y: 0, width: 4, height: 4), operation: ~.source & .destination)))
         try await expect { x, y in
             x < 4 ? 0xFFF0_0FF0 : y < 4 ? 0xFFF0_F0F0 : 0xFF03_0303
         }
@@ -115,11 +113,11 @@ struct DisplayRendererTests {
     }
 
     @Test func alphaBlend() async throws {
-        try renderer.handle(.fill(Self.base(Self.whole), .solid(Self.blue), .put, hasMask: false))
+        try renderer.handle(.fill(Self.base(Self.whole), .solid(Self.blue), .brush, nil))
         // Premultiplied red at about 50%, and fully transparent.
         let image = Self.image(8, 8) { x, _ in x < 4 ? 0x8080_0000 : 0 }
         try renderer.handle(.alphaBlend(
-            Self.base(Self.whole), image, source: Self.whole, alpha: 255, destinationHasAlpha: false))
+            Self.base(Self.whole), image, source: Self.whole, alpha: 255, surfaceHasAlpha: false))
         try await expect { x, _ in x < 4 ? 0xFF80_007F : Self.blue }
     }
 
@@ -138,27 +136,61 @@ struct DisplayRendererTests {
         try await expect(Self.gradient)
     }
 
-    @Test func motionJPEG() async throws {
-        let context = try #require(CGContext(
-            data: nil, width: 16, height: 16, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
-        // White on the upper half, black below.
-        context.setFillColor(gray: 1, alpha: 1)
-        context.fill(CGRect(x: 0, y: 8, width: 16, height: 8))
-        let data = NSMutableData()
-        let writer = try #require(CGImageDestinationCreateWithData(data, "public.jpeg" as CFString, 1, nil))
-        CGImageDestinationAddImage(writer, try #require(context.makeImage()), nil)
-        CGImageDestinationFinalize(writer)
-
-        for topDown in [true, false] {
-            try renderer.handle(.streamCreate(VideoStream(
-                id: 3, surfaceID: 0, codec: 1, topDown: topDown, destination: Self.whole, clip: .none)))
-            try renderer.handle(.streamData(id: 3, frame: data as Data, destination: nil))
-            renderer.flush()
-            let pixels = try #require(await renderer.snapshot()).pixels
-            let (top, bottom) = (pixels[0] & 0xFF, pixels[63] & 0xFF)
-            #expect(topDown ? top > 240 && bottom < 15 : top < 15 && bottom > 240)
+    /// The pattern goes on after a corner and moves by one for each pixel. The last point of a line
+    /// is not drawn.
+    @Test(arguments: [false, true])
+    func dashes(startsWithGap: Bool) async throws {
+        let line = [Point(x: 0, y: 1), Point(x: 5, y: 1), Point(x: 5, y: 7)]
+        try renderer.handle(.stroke(Stroke(
+            base: Self.base(Self.whole), lines: [line], dashes: [3, 2], startsWithGap: startsWithGap,
+            brush: .solid(Self.red))))
+        try await expect { x, y in
+            guard (y == 1 && x < 5) || (x == 5 && 1 ..< 7 ~= y) else { return Self.black }
+            let isDash = (x + y - 1) % 5 < 3
+            return isDash != startsWithGap ? Self.red : Self.black
         }
+    }
+
+    @Test(arguments: [false, true])
+    func textWithEightBits(topDown: Bool) async throws {
+        let rows: [[UInt8]] = [[0, 128, 255], [255, 0, 0]]
+        let glyph = Glyph(
+            box: Rect(x: 2, y: 3, width: 3, height: 2), bitsPerPixel: 8, topDown: topDown,
+            pixels: Data((topDown ? rows : rows.reversed()).joined()))
+        try renderer.handle(.text(Text(
+            base: Self.base(Self.whole), glyphs: [glyph], backgroundArea: Self.whole, foreground: .solid(0xFFFFFF),
+            background: .solid(Self.blue))))
+        try await expect { x, y in
+            switch (x, y) {
+            case (3, 3): 0xFF80_80FF
+            case (4, 3), (2, 4): 0xFFFF_FFFF
+            default: Self.blue
+            }
+        }
+    }
+
+    /// The alpha of a surface means something only when the command says so.
+    @Test(arguments: [false, true])
+    func blendingFromSurface(hasAlpha: Bool) async throws {
+        try renderer.handle(.surfaceCreate(id: 5, width: 8, height: 8, primary: false))
+        try renderer.handle(.fill(Self.base(Self.whole, surface: 5), .solid(0x00FF_0000), .brush, nil))
+        try renderer.handle(.fill(Self.base(Self.whole), .solid(Self.blue), .brush, nil))
+        try renderer.handle(.alphaBlend(
+            Self.base(Self.whole), Image(id: 0, width: 8, height: 8, content: .surface(5)), source: Self.whole,
+            alpha: 255, surfaceHasAlpha: hasAlpha))
+        try await expect { _, _ in hasAlpha ? 0xFFFF_00FF : Self.red }
+    }
+
+    /// An image that is not drawn must still reach the cache.
+    @Test func invisibleImagesAreKept() async throws {
+        try renderer.handle(.alphaBlend(
+            Self.base(Self.whole), Self.image(8, 8, id: 9, cache: true, Self.gradient), source: Self.whole, alpha: 0,
+            surfaceHasAlpha: false))
+        renderer.flush()
+        try renderer.handle(.copy(ImageCopy(
+            base: Self.base(Self.whole), image: Image(id: 9, width: 8, height: 8, content: .fromCache),
+            source: Self.whole)))
+        try await expect(Self.gradient)
     }
 
     @Test func singleMonitorCropsTheSurface() async throws {
@@ -168,11 +200,8 @@ struct DisplayRendererTests {
     }
 
     @Test func unsupportedFeaturesAreReportedOnce() throws {
-        let image = Image(id: 1, width: 8, height: 8, content: .unsupported("QUIC"))
-        for _ in 0 ..< 3 {
-            try renderer.handle(.copy(ImageCopy(base: Self.base(Self.whole), image: image, source: Self.whole)))
-        }
-        let reports = events.list.withLock { $0.filter { $0 == .unsupported("QUIC images") } }
+        for _ in 0 ..< 3 { try renderer.handle(.unsupported("drawComposite")) }
+        let reports = events.list.withLock { $0.filter { $0 == .unsupported("drawComposite") } }
         #expect(reports.count == 1)
     }
 

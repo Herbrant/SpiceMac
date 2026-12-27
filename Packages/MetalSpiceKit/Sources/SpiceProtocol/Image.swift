@@ -26,6 +26,9 @@ public enum PaletteReference: Sendable, Equatable {
 public enum BitmapFormat: UInt8, Sendable {
     case mono1LE = 1, mono1BE, indexed4LE, indexed4BE, indexed8, rgb16, rgb24, rgb32, rgba, alpha8
 
+    /// The pixels are positions in a palette.
+    public var isIndexed: Bool { rawValue <= Self.indexed8.rawValue }
+
     public var bitsPerPixel: Int {
         switch self {
         case .mono1LE, .mono1BE: 1
@@ -47,6 +50,11 @@ public struct Bitmap: Sendable, Equatable {
     public let palette: PaletteReference
     public let pixels: Data
 
+    /// How `BitmapDecoder` arranges the pixels.
+    public var layout: PixelLayout {
+        get throws { try PixelLayout(width: width, height: height, rowPixels: width, topDown: topDown) }
+    }
+
     public init(
         format: BitmapFormat, topDown: Bool, width: Int, height: Int, stride: Int,
         palette: PaletteReference, pixels: Data
@@ -64,16 +72,21 @@ public struct Bitmap: Sendable, Equatable {
 public struct Image: Sendable, Equatable {
     /// Largest accepted side: the limit of a Metal texture.
     public static let maximumSide = 16384
+    /// Pixels of the past images that a GLZ image can refer to: the server is told at the start.
+    public static let dictionaryPixels = 4 << 20
 
     public enum Content: Sendable, Equatable {
         case bitmap(Bitmap)
+        case quic(Data)
         case lz(Data, PaletteReference)
+        case glz(Data)
+        /// A GLZ image compressed again, and its size.
+        case zlibGLZ(Data, size: Int)
+        case lz4(Data)
         case jpeg(Data)
         case jpegAlpha(jpeg: Data, alpha: Data)
         case fromCache
         case surface(UInt32)
-        /// A compression this client does not decode yet.
-        case unsupported(String)
     }
 
     public let id: UInt64
@@ -121,25 +134,27 @@ public struct Image: Sendable, Equatable {
 
         switch type {
         case 0: content = .bitmap(try Self.bitmap(from: &reader))
-        case 1: content = .unsupported("QUIC")
+        case 1: content = .quic(try binary())
         case 100:
             let flags = try reader.read(UInt8.self)
             let size = Int(try reader.read(UInt32.self))
             let palette = try Self.palette(flags: flags, from: &reader)
             content = .lz(try reader.bytes(size), palette)
         case 101: content = .lz(try binary(), .none)
-        case 102: content = .unsupported("GLZ")
+        case 102: content = .glz(try binary())
         case 103, 106: content = .fromCache
         case 104: content = .surface(try reader.read())
         case 105: content = .jpeg(try binary())
-        case 107: content = .unsupported("zlib-GLZ")
+        case 107:
+            let size = Int(try reader.read(UInt32.self))
+            content = .zlibGLZ(try binary(), size: size)
         case 108:
             _ = try reader.read(UInt8.self) // Orientation: the LZ header repeats it.
             let jpegSize = Int(try reader.read(UInt32.self))
             let size = Int(try reader.read(UInt32.self))
             guard jpegSize <= size else { throw MalformedData("JPEG of \(jpegSize) in \(size) bytes") }
             content = .jpegAlpha(jpeg: try reader.bytes(jpegSize), alpha: try reader.bytes(size - jpegSize))
-        case 109: content = .unsupported("LZ4")
+        case 109: content = .lz4(try binary())
         default: throw MalformedData("image type \(type)")
         }
     }

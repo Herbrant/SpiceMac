@@ -76,7 +76,9 @@ public enum ClientMessage {
 
     public enum Display {
         public static let initialize: UInt16 = 101
+        public static let streamReport: UInt16 = 102
         public static let preferredCompression: UInt16 = 103
+        public static let preferredVideoCodecs: UInt16 = 105
     }
 
     public enum Inputs {

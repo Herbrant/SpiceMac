@@ -24,7 +24,7 @@ struct MessageTests {
         let imageOffset = imagePointer + 4 + 16 + 2 + 1 + 13
         writer.write(UInt32(imageOffset))
         write(Rect(x: 0, y: 0, width: 2, height: 2), to: &writer)
-        writer.write(RasterOperation.put.rawValue)
+        writer.write(UInt16(8)) // Put.
         writer.write(UInt8(1)) // Nearest.
         writer.write(UInt8(0)); writer.write(Int32(0)); writer.write(Int32(0)); writer.write(UInt32(0)) // No mask.
         writer.write(UInt64(99))
@@ -48,7 +48,8 @@ struct MessageTests {
         #expect(copy.base.box == Rect(x: 10, y: 20, width: 2, height: 2))
         #expect(copy.base.clip.apply(to: copy.base.box) == [Rect(x: 10, y: 20, width: 1, height: 2)])
         #expect(!copy.smooth)
-        #expect(!copy.hasMask)
+        #expect(copy.mask == nil)
+        #expect(copy.operation == .source)
         #expect(copy.image.id == 99)
         #expect(copy.image.cache)
         guard case .bitmap(let bitmap) = copy.image.content else {

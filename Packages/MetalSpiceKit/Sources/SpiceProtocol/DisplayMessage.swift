@@ -1,94 +1,40 @@
 import Foundation
 
-public struct DrawBase: Sendable, Equatable {
-    public let surfaceID: UInt32
-    public let box: Rect
-    public let clip: Clip
-
-    public init(surfaceID: UInt32, box: Rect, clip: Clip = .none) {
-        self.surfaceID = surfaceID
-        self.box = box
-        self.clip = clip
-    }
-
-    init(from reader: inout ByteReader) throws {
-        surfaceID = try reader.read()
-        box = try Rect(from: &reader)
-        clip = try Clip(from: &reader)
-    }
-}
-
-/// How source, brush and destination combine.
-public struct RasterOperation: OptionSet, Sendable {
-    public let rawValue: UInt16
-    public init(rawValue: UInt16) { self.rawValue = rawValue }
-
-    public static let inverseSource = RasterOperation(rawValue: 1 << 0)
-    public static let inverseBrush = RasterOperation(rawValue: 1 << 1)
-    public static let inverseDestination = RasterOperation(rawValue: 1 << 2)
-    public static let put = RasterOperation(rawValue: 1 << 3)
-    public static let or = RasterOperation(rawValue: 1 << 4)
-    public static let and = RasterOperation(rawValue: 1 << 5)
-    public static let xor = RasterOperation(rawValue: 1 << 6)
-    public static let blackness = RasterOperation(rawValue: 1 << 7)
-    public static let whiteness = RasterOperation(rawValue: 1 << 8)
-    public static let inverse = RasterOperation(rawValue: 1 << 9)
-    public static let inverseResult = RasterOperation(rawValue: 1 << 10)
-}
-
-public enum Brush: Sendable, Equatable {
-    case none
-    case solid(UInt32)
-    case pattern(Image, origin: Point)
-
-    init(from reader: inout ByteReader) throws {
-        switch try reader.read(UInt8.self) {
-        case 0: self = .none
-        case 1: self = .solid(try reader.read())
-        case 2:
-            let image = try Image.required(from: &reader)
-            self = .pattern(image, origin: try Point(from: &reader))
-        case let type: throw MalformedData("brush type \(type)")
-        }
-    }
-}
-
-public struct ImageCopy: Sendable, Equatable {
-    public let base: DrawBase
-    public let image: Image
-    public let source: Rect
-    public let operation: RasterOperation
-    public let smooth: Bool
-    public let hasMask: Bool
-
-    public init(
-        base: DrawBase, image: Image, source: Rect, operation: RasterOperation = .put,
-        smooth: Bool = false, hasMask: Bool = false
-    ) {
-        self.base = base
-        self.image = image
-        self.source = source
-        self.operation = operation
-        self.smooth = smooth
-        self.hasMask = hasMask
-    }
+public enum VideoCodec: UInt8, Sendable {
+    case motionJPEG = 1, vp8, h264, vp9, h265
 }
 
 public struct VideoStream: Sendable, Equatable {
     public let id: UInt32
     public let surfaceID: UInt32
-    public let codec: UInt8
+    public let codec: VideoCodec
     public let topDown: Bool
     public let destination: Rect
     public let clip: Clip
 
-    public init(id: UInt32, surfaceID: UInt32, codec: UInt8, topDown: Bool, destination: Rect, clip: Clip) {
+    public init(id: UInt32, surfaceID: UInt32, codec: VideoCodec, topDown: Bool, destination: Rect, clip: Clip) {
         self.id = id
         self.surfaceID = surfaceID
         self.codec = codec
         self.topDown = topDown
         self.destination = destination
         self.clip = clip
+    }
+}
+
+public struct StreamReportRequest: Sendable, Equatable {
+    public let streamID: UInt32
+    public let reportID: UInt32
+    /// Send a report after this number of frames…
+    public let maximumFrames: UInt32
+    /// …or after these milliseconds.
+    public let timeout: UInt32
+
+    public init(streamID: UInt32, reportID: UInt32, maximumFrames: UInt32, timeout: UInt32) {
+        self.streamID = streamID
+        self.reportID = reportID
+        self.maximumFrames = maximumFrames
+        self.timeout = timeout
     }
 }
 
@@ -109,16 +55,21 @@ public enum DisplayMessage: Sendable, Equatable {
     case surfaceDestroy(id: UInt32)
     case reset
     case mark
-    case fill(DrawBase, Brush, RasterOperation, hasMask: Bool)
+    case fill(DrawBase, Brush, RasterOperation, Mask?)
     case copy(ImageCopy)
+    case stroke(Stroke)
+    case text(Text)
     case copyBits(DrawBase, source: Point)
     case transparent(DrawBase, Image, source: Rect, key: UInt32)
-    case alphaBlend(DrawBase, Image, source: Rect, alpha: UInt8, destinationHasAlpha: Bool)
+    case alphaBlend(DrawBase, Image, source: Rect, alpha: UInt8, surfaceHasAlpha: Bool)
     case streamCreate(VideoStream)
-    case streamData(id: UInt32, frame: Data, destination: Rect?)
+    /// `time` is when to show the frame, in milliseconds of the clock of the server.
+    case streamData(id: UInt32, time: UInt32, frame: Data, destination: Rect?)
     case streamClip(id: UInt32, Clip)
     case streamDestroy(id: UInt32)
     case streamDestroyAll
+    /// The server wants to know how the frames of a stream arrive.
+    case streamReport(StreamReportRequest)
     case monitors([Monitor])
     case forgetImages([UInt64])
     case forgetAllImages
@@ -149,21 +100,35 @@ public enum DisplayMessage: Sendable, Equatable {
         case .drawFill:
             let base = try DrawBase(from: &reader)
             let brush = try Brush(from: &reader)
-            let operation = RasterOperation(rawValue: try reader.read())
-            self = .fill(base, brush, operation, hasMask: try Self.mask(from: &reader))
+            let operation = try RasterOperation(from: &reader, .brush, .destination)
+            self = .fill(base, brush, operation, try Mask.optional(from: &reader))
         case .drawBlackness: self = try Self.constantFill(.blackness, from: &reader)
-        case .drawWhiteness: self = try Self.constantFill(.whiteness, from: &reader)
-        case .drawInvers: self = try Self.constantFill(.inverse, from: &reader)
+        case .drawWhiteness: self = try Self.constantFill(~.blackness, from: &reader)
+        case .drawInvers: self = try Self.constantFill(~.destination, from: &reader)
 
-        case .drawCopy, .drawBlend:
+        case .drawCopy, .drawBlend, .drawOpaque, .drawRop3:
             let base = try DrawBase(from: &reader)
             let image = try Image.required(from: &reader)
             let source = try Rect(from: &reader)
-            let operation = RasterOperation(rawValue: try reader.read())
+            let brush: Brush
+            let operation: RasterOperation
+            switch type {
+            case .drawOpaque:
+                brush = try Brush(from: &reader)
+                operation = try RasterOperation(from: &reader, .brush, .source)
+            case .drawRop3:
+                brush = try Brush(from: &reader)
+                operation = RasterOperation(rawValue: try reader.read())
+            default:
+                brush = .none
+                operation = try RasterOperation(from: &reader, .source, .destination)
+            }
             let smooth = try reader.read(UInt8.self) == 0
             self = .copy(ImageCopy(
-                base: base, image: image, source: source, operation: operation, smooth: smooth,
-                hasMask: try Self.mask(from: &reader)))
+                base: base, image: image, source: source, brush: brush, operation: operation, smooth: smooth,
+                mask: try Mask.optional(from: &reader)))
+        case .drawStroke: self = .stroke(try Stroke(from: &reader))
+        case .drawText: self = .text(try Text(from: &reader))
         case .copyBits:
             let base = try DrawBase(from: &reader)
             self = .copyBits(base, source: try Point(from: &reader))
@@ -180,13 +145,14 @@ public enum DisplayMessage: Sendable, Equatable {
             let image = try Image.required(from: &reader)
             self = .alphaBlend(
                 base, image, source: try Rect(from: &reader), alpha: alpha,
-                destinationHasAlpha: flags & 1 != 0)
+                surfaceHasAlpha: flags & 2 != 0)
 
         case .streamCreate:
             let surfaceID = try reader.read(UInt32.self)
             let id = try reader.read(UInt32.self)
             let flags = try reader.read(UInt8.self)
-            let codec = try reader.read(UInt8.self)
+            let rawCodec = try reader.read(UInt8.self)
+            guard let codec = VideoCodec(rawValue: rawCodec) else { throw MalformedData("video codec \(rawCodec)") }
             _ = try reader.bytes(8 + 4 * 4) // Time stamp, stream size and source size.
             let destination = try Rect(from: &reader)
             self = .streamCreate(VideoStream(
@@ -194,14 +160,14 @@ public enum DisplayMessage: Sendable, Equatable {
                 destination: destination, clip: try Clip(from: &reader)))
         case .streamData, .streamDataSized:
             let id = try reader.read(UInt32.self)
-            _ = try reader.read(UInt32.self) // Multimedia time: frames are shown on arrival.
+            let time = try reader.read(UInt32.self)
             var destination: Rect?
             if type == .streamDataSized {
                 _ = try reader.bytes(8)
                 destination = try Rect(from: &reader)
             }
             let size = Int(try reader.read(UInt32.self))
-            self = .streamData(id: id, frame: try reader.bytes(size), destination: destination)
+            self = .streamData(id: id, time: time, frame: try reader.bytes(size), destination: destination)
         case .streamClip:
             let id = try reader.read(UInt32.self)
             self = .streamClip(id: id, try Clip(from: &reader))
@@ -232,10 +198,13 @@ public enum DisplayMessage: Sendable, Equatable {
         case .invalidatePalette: self = .forgetPalette(try reader.read())
         case .invalidateAllPalettes: self = .forgetAllPalettes
 
-        case .drawOpaque, .drawRop3, .drawStroke, .drawText, .drawComposite,
-             .glScanoutUnix, .glDraw, .glScanout2Unix, .mode:
+        case .drawComposite, .glScanoutUnix, .glDraw, .glScanout2Unix, .mode:
             self = .unsupported("\(type)")
-        case .streamActivateReport, .qualityIndicator: return nil
+        case .streamActivateReport:
+            self = .streamReport(StreamReportRequest(
+                streamID: try reader.read(), reportID: try reader.read(), maximumFrames: try reader.read(),
+                timeout: try reader.read()))
+        case .qualityIndicator: return nil
         }
     }
 
@@ -243,11 +212,6 @@ public enum DisplayMessage: Sendable, Equatable {
         _ operation: RasterOperation, from reader: inout ByteReader
     ) throws -> DisplayMessage {
         let base = try DrawBase(from: &reader)
-        return .fill(base, .none, operation, hasMask: try mask(from: &reader))
-    }
-
-    private static func mask(from reader: inout ByteReader) throws -> Bool {
-        _ = try reader.bytes(1 + 8)
-        return try reader.read(UInt32.self) != 0
+        return .fill(base, .none, operation, try Mask.optional(from: &reader))
     }
 }

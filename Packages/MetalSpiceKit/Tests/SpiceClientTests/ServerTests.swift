@@ -58,11 +58,6 @@ struct ServerTests {
     func receivesPicture(file: String) async throws {
         let messages = try await Self.firstImage(TestServer.info(file))
         #expect(messages.contains { if case .surfaceCreate(_, _, _, primary: true) = $0 { true } else { false } })
-        for case .copy(let copy) in messages {
-            if case .unsupported(let format) = copy.image.content {
-                Issue.record("the server ignored the preferred compression: \(format)")
-            }
-        }
     }
 
     @Test(arguments: ["plain", "tls", "proxy"])

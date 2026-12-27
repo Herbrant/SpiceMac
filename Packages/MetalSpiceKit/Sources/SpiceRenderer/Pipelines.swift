@@ -1,5 +1,6 @@
 import Metal
 import simd
+import SpiceProtocol
 
 /// Must match the structures and constants of Shaders.metal.
 struct FillParameters {
@@ -8,17 +9,58 @@ struct FillParameters {
     var operation: UInt32
 }
 
+struct ImageLayout {
+    var size = SIMD2<Int32>(1, 1)
+    var first: Int32 = 0
+    var stride: Int32 = 1
+
+    init() {}
+
+    init(_ layout: PixelLayout) {
+        size = [Int32(layout.width), Int32(layout.height)]
+        first = layout.topDown ? 0 : Int32((layout.height - 1) * layout.rowPixels)
+        stride = Int32(layout.topDown ? layout.rowPixels : -layout.rowPixels)
+    }
+}
+
 struct CopyParameters {
-    var origin: SIMD2<Int32>
-    var boxOrigin: SIMD2<Int32>
-    var boxSize: SIMD2<Int32>
-    var sourceOrigin: SIMD2<Int32>
-    var sourceSize: SIMD2<Int32>
-    var imageSize: SIMD2<Int32>
+    var origin = SIMD2<Int32>.zero
+    var boxOrigin = SIMD2<Int32>.zero
+    var sourceOrigin = SIMD2<Int32>.zero
+    var sourceStep = SIMD2<Int32>.zero
+    var image = ImageLayout()
     var operation: UInt32 = 0
     var key: UInt32 = 0
     var alpha: UInt32 = 255
     var smooth: UInt32 = 0
+    var addedBits: UInt32 = 0
+}
+
+enum CoverageMode: UInt32 {
+    case none, count, blend
+}
+
+struct CombineParameters {
+    var copy = CopyParameters()
+    var tile = ImageLayout()
+    var tileOrigin = SIMD2<Int32>.zero
+    var coverageOrigin = SIMD2<Int32>.zero
+    var coverageSize = SIMD2<Int32>.zero
+    var color: UInt32 = 0
+    var hasSource: UInt32 = 0
+    var hasTile: UInt32 = 0
+    var coverageMode = CoverageMode.none.rawValue
+    var coverageInverted: UInt32 = 0
+}
+
+struct VideoParameters {
+    var origin = SIMD2<Int32>.zero
+    var boxOrigin = SIMD2<Int32>.zero
+    var boxSize = SIMD2<Int32>.zero
+    var lumaScale: Float = 1
+    var lumaOffset: Float = 0
+    var chroma = SIMD4<Float>.zero
+    var flipped: UInt32 = 0
 }
 
 enum CopyMode: UInt32, CaseIterable {
@@ -28,6 +70,8 @@ enum CopyMode: UInt32, CaseIterable {
 struct Pipelines {
     let fill: any MTLComputePipelineState
     let capture: any MTLComputePipelineState
+    let combine: any MTLComputePipelineState
+    let video: any MTLComputePipelineState
     let present: any MTLRenderPipelineState
     private let copies: [any MTLComputePipelineState]
 
@@ -39,6 +83,8 @@ struct Pipelines {
         }
         fill = try compute("spice_fill")
         capture = try compute("spice_capture")
+        combine = try compute("spice_combine")
+        video = try compute("spice_video")
         copies = try CopyMode.allCases.flatMap { mode in
             try [false, true].map { scaled in
                 let constants = MTLFunctionConstantValues()

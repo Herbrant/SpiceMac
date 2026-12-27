@@ -46,34 +46,31 @@ public enum LZDecoder {
             topDown = try word() != 0
         }
 
-        /// Pixels per row in the stream, padding included.
-        var rowPixels: Int { format.isIndexed ? stride * format.pixelsPerUnit : width }
+        func layout(width: Int, height: Int) throws -> PixelLayout {
+            guard self.width == width, self.height == height, width > 0, height > 0 else {
+                throw MalformedData("LZ image of \(self.width)×\(self.height), \(width)×\(height) expected")
+            }
+            // Packed palettes have padding at the end of the rows.
+            let rowPixels = format.isIndexed ? stride * format.pixelsPerUnit : width
+            return try PixelLayout(width: width, height: height, rowPixels: rowPixels, topDown: topDown)
+        }
     }
 
-    /// Fills `output` with `width` × `height` pixels, rows top to bottom. Formats without alpha
-    /// become opaque.
+    /// How `decode` will arrange the pixels.
+    public static func layout(_ data: Data, width: Int, height: Int) throws -> PixelLayout {
+        try Header(data).layout(width: width, height: height)
+    }
+
+    /// Fills `output`, arranged as `layout`. Formats without alpha become opaque.
     public static func decode(
-        _ data: Data, palette: [UInt32]?, width: Int, height: Int,
-        into output: UnsafeMutableBufferPointer<UInt32>
+        _ data: Data, palette: [UInt32]?, layout: PixelLayout, into output: UnsafeMutableBufferPointer<UInt32>
     ) throws {
         let header = try Header(data)
-        try check(header, width: width, height: height, output: output)
-        let rowPixels = header.rowPixels
-        guard rowPixels >= width, rowPixels <= width + 64 else {
-            throw MalformedData("LZ rows of \(rowPixels) pixels for a width of \(width)")
+        guard try header.layout(width: layout.width, height: layout.height) == layout else {
+            throw MalformedData("LZ image with an unexpected layout")
         }
-        if rowPixels == width {
-            try decodePlanes(data, header.format, palette, into: output.baseAddress!, count: width * height)
-        } else {
-            try withUnsafeTemporaryAllocation(of: UInt32.self, capacity: rowPixels * height) { padded in
-                let source = padded.baseAddress!
-                try decodePlanes(data, header.format, palette, into: source, count: rowPixels * height)
-                for y in 0 ..< height {
-                    (output.baseAddress! + y * width).initialize(from: source + y * rowPixels, count: width)
-                }
-            }
-        }
-        if !header.topDown { flip(output.baseAddress!, width: width, height: height) }
+        precondition(output.count >= layout.count)
+        try decodePlanes(data, header.format, palette, into: output.baseAddress!, count: layout.count)
     }
 
     /// Replaces the alpha of an image already in `output`, as used by JPEG images with alpha.
@@ -82,7 +79,8 @@ public enum LZDecoder {
     ) throws {
         let header = try Header(data)
         guard header.format == .alphaOnly else { throw MalformedData("LZ alpha expected") }
-        try check(header, width: width, height: height, output: output)
+        _ = try header.layout(width: width, height: height)
+        precondition(output.count >= width * height)
         let pixels = output.baseAddress!
         // The stream starts from the last row when it is bottom-up.
         if !header.topDown { flip(pixels, width: width, height: height) }
@@ -91,15 +89,6 @@ public enum LZDecoder {
             try decodeAlphaPlane(&input, into: pixels, count: width * height)
         }
         if !header.topDown { flip(pixels, width: width, height: height) }
-    }
-
-    private static func check(
-        _ header: Header, width: Int, height: Int, output: UnsafeMutableBufferPointer<UInt32>
-    ) throws {
-        guard header.width == width, header.height == height, width > 0, height > 0 else {
-            throw MalformedData("LZ image of \(header.width)×\(header.height), \(width)×\(height) expected")
-        }
-        precondition(output.count >= width * height)
     }
 
     private static func flip(_ pixels: UnsafeMutablePointer<UInt32>, width: Int, height: Int) {

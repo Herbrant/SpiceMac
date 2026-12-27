@@ -1,85 +1,165 @@
 import Metal
+import SpiceProtocol
 import Synchronization
 
-/// A piece of memory shared by CPU and GPU, holding pixels without padding between the rows.
+/// Memory shared by CPU and GPU. It goes back to its pool when nothing uses it any more: neither an
+/// image, nor the commands on the GPU.
+final class MemoryBlock: Sendable {
+    /// Metal buffers are thread-safe. The contents are written only before the GPU reads them.
+    fileprivate struct Memory: @unchecked Sendable {
+        let buffer: any MTLBuffer
+    }
+
+    /// Blocks ready to be used again. New memory costs more than decoding a small image.
+    fileprivate final class Pool: Sendable {
+        /// Idle memory kept for later.
+        private static let maximumIdleSize = 64 << 20
+
+        private struct State {
+            var idle: [Int: [Memory]] = [:]
+            var size = 0
+        }
+
+        private let state = Mutex(State())
+
+        func take(_ size: Int) -> Memory? {
+            state.withLock { state in
+                guard let memory = state.idle[size]?.popLast() else { return nil }
+                state.size -= size
+                return memory
+            }
+        }
+
+        func give(_ memory: Memory) {
+            let size = memory.buffer.length
+            state.withLock { state in
+                guard state.size + size <= Self.maximumIdleSize else { return }
+                state.size += size
+                state.idle[size, default: []].append(memory)
+            }
+        }
+    }
+
+    private let memory: Memory
+    private let pool: Pool
+
+    var buffer: any MTLBuffer { memory.buffer }
+
+    fileprivate init(_ size: Int, _ pool: Pool, _ device: any MTLDevice) throws {
+        if let idle = pool.take(size) {
+            memory = idle
+        } else {
+            guard let buffer = device.makeBuffer(length: size, options: .storageModeShared) else {
+                throw RendererError.outOfMemory
+            }
+            memory = Memory(buffer: buffer)
+        }
+        self.pool = pool
+    }
+
+    deinit { pool.give(memory) }
+}
+
+/// The pixels of an image.
 struct PixelBuffer {
-    let buffer: any MTLBuffer
+    let block: MemoryBlock
+    let offset: Int
+    let layout: PixelLayout
+
+    var width: Int { layout.width }
+    var height: Int { layout.height }
+
+    var pixels: UnsafeMutableBufferPointer<UInt32> {
+        let start = (block.buffer.contents() + offset).assumingMemoryBound(to: UInt32.self)
+        return UnsafeMutableBufferPointer(start: start, count: layout.count)
+    }
+}
+
+/// One byte for each pixel: how much, or how many times, it is drawn.
+struct Coverage {
+    let block: MemoryBlock
     let offset: Int
     let width: Int
     let height: Int
 
-    var pixels: UnsafeMutableBufferPointer<UInt32> {
-        let start = (buffer.contents() + offset).assumingMemoryBound(to: UInt32.self)
+    var bytes: UnsafeMutableBufferPointer<UInt8> {
+        let start = (block.buffer.contents() + offset).assumingMemoryBound(to: UInt8.self)
         return UnsafeMutableBufferPointer(start: start, count: width * height)
     }
 }
 
-/// Decoded images on their way to the GPU. Blocks are reused once the GPU is done with them, so
-/// drawing does not allocate memory at regime.
+/// Memory for the images on their way to the GPU.
 final class StagingMemory {
-    private static let blockSize = 4 << 20
-    /// Idle memory kept for later.
-    private static let maximumIdleBlocks = 8
-
-    /// Metal buffers are thread-safe; their contents are touched only between `allocate` and
-    /// `recycle`.
-    private struct Block: @unchecked Sendable {
-        let buffer: any MTLBuffer
-    }
-
-    private final class Pool: Sendable {
-        let idle = Mutex<[Block]>([])
+    /// Small images share a block. The ones that last share smaller blocks, because a single image
+    /// keeps the whole block alive.
+    private struct Arena {
+        let blockSize: Int
+        var block: MemoryBlock?
+        var position = 0
     }
 
     private let device: any MTLDevice
-    private let pool = Pool()
-    private var used: [Block] = []
-    private var current: Block?
-    private var position = 0
+    private let pool = MemoryBlock.Pool()
+    private var transient = Arena(blockSize: 4 << 20)
+    private var persistent = Arena(blockSize: 1 << 20)
+    /// What the commands encoded so far read.
+    private struct Used: @unchecked Sendable {
+        var blocks: [MemoryBlock] = []
+        var others: [AnyObject] = []
+    }
+
+    private var used = Used()
 
     init(device: any MTLDevice) {
         self.device = device
     }
 
-    func allocate(width: Int, height: Int) throws -> PixelBuffer {
-        let size = width * height * 4
-        if size > Self.blockSize / 2 {
-            return PixelBuffer(buffer: try makeBuffer(size), offset: 0, width: width, height: height)
-        }
-        if current == nil || position + size > Self.blockSize {
-            let block = try pool.idle.withLock { $0.popLast() } ?? Block(buffer: makeBuffer(Self.blockSize))
-            used.append(block)
-            current = block
-            position = 0
-        }
-        defer { position += (size + 255) & ~255 }
-        return PixelBuffer(buffer: current!.buffer, offset: position, width: width, height: height)
+    /// `persistent` is for images that outlive the current batch.
+    func allocate(_ layout: PixelLayout, persistent: Bool = false) throws -> PixelBuffer {
+        let (block, offset) = try allocate(bytes: layout.count * 4, persistent: persistent)
+        return PixelBuffer(block: block, offset: offset, layout: layout)
     }
 
-    /// Memory that outlives the current command buffer.
-    func allocatePersistent(width: Int, height: Int) throws -> PixelBuffer {
-        PixelBuffer(buffer: try makeBuffer(width * height * 4), offset: 0, width: width, height: height)
+    /// Zeroed memory.
+    func allocateCoverage(width: Int, height: Int, persistent: Bool = false) throws -> Coverage {
+        let (block, offset) = try allocate(bytes: width * height, persistent: persistent)
+        let result = Coverage(block: block, offset: offset, width: width, height: height)
+        result.bytes.initialize(repeating: 0)
+        return result
     }
 
-    /// Gives back the blocks used so far when `commands` completes.
-    func recycle(after commands: any MTLCommandBuffer) {
-        guard !used.isEmpty else { return }
-        let blocks = used
-        let pool = pool
-        commands.addCompletedHandler { _ in
-            pool.idle.withLock { idle in
-                idle.append(contentsOf: blocks.prefix(max(0, Self.maximumIdleBlocks - idle.count)))
-            }
-        }
-        used = []
-        current = nil
-        position = 0
+    private func allocate(bytes: Int, persistent isPersistent: Bool) throws -> (MemoryBlock, Int) {
+        isPersistent ? try allocate(bytes, in: &persistent) : try allocate(bytes, in: &transient)
     }
 
-    private func makeBuffer(_ size: Int) throws -> any MTLBuffer {
-        guard let buffer = device.makeBuffer(length: size, options: .storageModeShared) else {
-            throw RendererError.outOfMemory
+    private func allocate(_ bytes: Int, in arena: inout Arena) throws -> (MemoryBlock, Int) {
+        guard bytes <= arena.blockSize / 8 else {
+            // Few sizes, so that a block fits the next image too.
+            let step = max(1 << (Int.bitWidth - 1 - bytes.leadingZeroBitCount) / 4, 1 << 14)
+            return (try MemoryBlock((bytes + step - 1) / step * step, pool, device), 0)
         }
-        return buffer
+        if arena.block == nil || arena.position + bytes > arena.blockSize {
+            arena.block = try MemoryBlock(arena.blockSize, pool, device)
+            arena.position = 0
+        }
+        defer { arena.position += (bytes + 255) & ~255 }
+        return (arena.block!, arena.position)
+    }
+
+    /// Keeps `block` alive until the commands of this batch complete.
+    func use(_ block: MemoryBlock) {
+        if used.blocks.last !== block { used.blocks.append(block) }
+    }
+
+    /// The same for an object that owns other memory.
+    func keep(_ object: AnyObject) { used.others.append(object) }
+
+    /// Ends the batch that `commands` draws.
+    func finish(_ commands: any MTLCommandBuffer) {
+        guard !used.blocks.isEmpty || !used.others.isEmpty else { return }
+        let finished = used
+        commands.addCompletedHandler { _ in withExtendedLifetime(finished) {} }
+        used = Used()
+        transient.block = nil
     }
 }

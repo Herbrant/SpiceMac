@@ -128,3 +128,32 @@ struct GLZDecoderTests {
         }
     }
 }
+
+struct LZ4DecoderTests {
+    static func decode(_ data: Data) throws -> [UInt32] {
+        let layout = try LZ4Decoder.layout(data, width: Pattern.width, height: Pattern.height)
+        return try Pattern.pixels(layout) { try LZ4Decoder.decode(data, layout: layout, into: $0) }
+    }
+
+    @Test(arguments: ["rgb32.lz4", "rgb32-bottom-up.lz4", "rgb24.lz4"])
+    func opaqueColor(name: String) throws {
+        #expect(try Self.decode(Pattern.fixture(name)) == Pattern.expected(Pattern.opaque))
+    }
+
+    @Test func otherFormats() throws {
+        #expect(try Self.decode(Pattern.fixture("rgba.lz4")) == Pattern.expected { $0 })
+        #expect(try Self.decode(Pattern.fixture("rgb16.lz4")) == Pattern.expected(Pattern.rgb16))
+    }
+
+    @Test func truncatedDataFails() throws {
+        let data = try Pattern.fixture("rgba.lz4")
+        for length in stride(from: 0, to: data.count, by: 997) {
+            #expect(throws: MalformedData.self) { try Self.decode(data.prefix(length)) }
+        }
+    }
+
+    @Test(arguments: ["rgb32.lz4", "rgb24.lz4"])
+    func corruptedDataDoesNotCrash(name: String) throws {
+        for data in try Pattern.corrupted(Pattern.fixture(name), header: 2) { _ = try? Self.decode(data) }
+    }
+}

@@ -1,4 +1,5 @@
 import CoreGraphics
+import CoreVideo
 import Foundation
 import Metal
 import os
@@ -26,6 +27,7 @@ public final class DisplayRenderer: DisplaySink, @unchecked Sendable {
     static let pixelFormat = MTLPixelFormat.bgra8Unorm
     private static let surfaceFormat = MTLPixelFormat.r32Uint
     private static let log = Logger(subsystem: "MetalSpice", category: "renderer")
+    private static let signposter = OSSignposter(subsystem: "MetalSpice", category: "renderer")
 
     /// Metal textures can be used from any thread; the order of the commands is what matters.
     private struct Surface: @unchecked Sendable {
@@ -34,6 +36,13 @@ public final class DisplayRenderer: DisplaySink, @unchecked Sendable {
         let view: any MTLTexture
 
         var bounds: Rect { Rect(x: 0, y: 0, width: texture.width, height: texture.height) }
+    }
+
+    private struct Video {
+        let stream: VideoStream
+        var clip: Clip
+        /// Nil when it cannot be played.
+        var decoder: VideoDecoder?
     }
 
     /// What is on screen, shared with the threads that present it.
@@ -52,12 +61,14 @@ public final class DisplayRenderer: DisplaySink, @unchecked Sendable {
 
     // Confined to the display channel.
     private let staging: StagingMemory
+    private let images: ImageStore
+    private let videoTextures: CVMetalTextureCache
+    /// Bound where a command has no image, because the shader names it anyway.
+    private let nothing: any MTLBuffer
     private var surfaces: [UInt32: Surface] = [:]
     private var primaryID: UInt32?
     private var monitors: [Monitor] = []
-    private var images: [UInt64: PixelBuffer] = [:]
-    private var palettes: [UInt64: [UInt32]] = [:]
-    private var streams: [UInt32: (stream: VideoStream, clip: Clip)] = [:]
+    private var streams: [UInt32: Video] = [:]
     private var commands: (any MTLCommandBuffer)?
     private var encoder: (any MTLComputeCommandEncoder)?
     private var primaryChanged = false
@@ -80,6 +91,14 @@ public final class DisplayRenderer: DisplaySink, @unchecked Sendable {
         pipelines = try Pipelines(device: device)
         filters = (try filter(.nearest), try filter(.linear))
         staging = StagingMemory(device: device)
+        images = ImageStore(staging: staging)
+        var cache: CVMetalTextureCache?
+        CVMetalTextureCacheCreate(nil, nil, device, nil, &cache)
+        guard let cache, let nothing = device.makeBuffer(length: 16, options: .storageModeShared) else {
+            throw RendererError.outOfMemory
+        }
+        videoTextures = cache
+        self.nothing = nothing
     }
 
     deinit {
@@ -99,47 +118,56 @@ public final class DisplayRenderer: DisplaySink, @unchecked Sendable {
             if primaryID == id { primaryID = nil }
         case .reset:
             for id in surfaces.keys { clear(id) }
-            palettes = [:]
+            images.forgetAllPalettes()
         case .mark: break
 
-        case .fill(let base, let brush, let operation, let hasMask):
-            if hasMask { report("mask") }
-            switch brush {
-            case .pattern: report("pattern brush")
-            case .solid(let color): fill(base, color: color, operation: operation)
-            case .none: fill(base, color: 0, operation: operation)
-            }
+        case .fill(let base, let brush, let operation, let mask):
+            guard let paint = try resolve(brush), let extent = try resolve(mask, base) else { return }
+            draw(Drawing(paint: paint, extent: extent, operation: operation), on: base)
         case .copy(let copy):
-            if copy.hasMask { report("mask") }
-            guard let image = try resolve(copy.image) else { return }
-            draw(
-                image, from: copy.source, on: copy.base, mode: copy.operation == .put ? .put : .rop,
-                operation: copy.operation, smooth: copy.smooth)
+            // The images first, always in this order: decoding one can need the ones before.
+            let image = try resolve(copy.image)
+            guard let paint = try resolve(copy.brush), let extent = try resolve(copy.mask, copy.base),
+                  let image else { return }
+            if copy.operation.usesBrush || !extent.isEverywhere {
+                draw(
+                    Drawing(
+                        image: (image, copy.source), smooth: copy.smooth, paint: paint, extent: extent,
+                        operation: copy.operation),
+                    on: copy.base)
+            } else {
+                draw(
+                    image, from: copy.source, on: copy.base, mode: copy.operation == .source ? .put : .rop,
+                    operation: copy.operation, smooth: copy.smooth)
+            }
         case .transparent(let base, let image, let source, let key):
             guard let image = try resolve(image) else { return }
             draw(image, from: source, on: base, mode: .key, key: key)
-        case .alphaBlend(let base, let image, let source, let alpha, _):
-            guard alpha > 0, let image = try resolve(image) else { return }
-            draw(image, from: source, on: base, mode: .blend, alpha: alpha)
+        case .alphaBlend(let base, let image, let source, let alpha, let surfaceHasAlpha):
+            guard let pixels = try resolve(image), alpha > 0 else { return }
+            // A surface has something in place of the alpha even when it means nothing.
+            let opaque = if case .surface = image.content { !surfaceHasAlpha } else { false }
+            draw(pixels, from: source, on: base, mode: .blend, alpha: alpha, opaque: opaque)
+        case .stroke(let stroke): try draw(stroke)
+        case .text(let text): try draw(text)
         case .copyBits(let base, let source):
             try copyBits(base, from: source)
 
-        case .streamCreate(let stream):
-            streams[stream.id] = (stream, stream.clip)
-            if stream.codec != 1 { report("video codec \(stream.codec)") }
+        case .streamCreate(let stream): try createVideo(stream)
         case .streamClip(let id, let clip): streams[id]?.clip = clip
-        case .streamData(let id, let frame, let destination):
+        case .streamData(let id, _, let frame, let destination):
             try drawFrame(frame, stream: id, destination: destination)
         case .streamDestroy(let id): streams[id] = nil
         case .streamDestroyAll: streams = [:]
+        case .streamReport: break // The session answers.
 
         case .monitors(let list):
             monitors = list
             updateFront()
-        case .forgetImages(let ids): for id in ids { images[id] = nil }
-        case .forgetAllImages: images = [:]
-        case .forgetPalette(let id): palettes[id] = nil
-        case .forgetAllPalettes: palettes = [:]
+        case .forgetImages(let ids): images.forget(ids)
+        case .forgetAllImages: images.forgetAll()
+        case .forgetPalette(let id): images.forgetPalette(id)
+        case .forgetAllPalettes: images.forgetAllPalettes()
         case .unsupported(let feature): report(feature)
         }
     }
@@ -147,10 +175,11 @@ public final class DisplayRenderer: DisplaySink, @unchecked Sendable {
     public func flush() {
         if let commands {
             encoder?.endEncoding()
-            staging.recycle(after: commands)
+            staging.finish(commands)
             commands.commit()
             self.commands = nil
             encoder = nil
+            Self.signposter.emitEvent("commit")
         }
         if primaryChanged {
             primaryChanged = false
@@ -186,7 +215,7 @@ public final class DisplayRenderer: DisplaySink, @unchecked Sendable {
 
     private func clear(_ id: UInt32) {
         guard let bounds = surfaces[id]?.bounds else { return }
-        fill(DrawBase(surfaceID: id, box: bounds), color: 0xFF00_0000, operation: .put)
+        draw(Drawing(paint: .color(0xFF00_0000), operation: .brush), on: DrawBase(surfaceID: id, box: bounds))
     }
 
     private func updateFront() {
@@ -224,41 +253,176 @@ public final class DisplayRenderer: DisplaySink, @unchecked Sendable {
                 width: width, height: pipeline.maxTotalThreadsPerThreadgroup / width, depth: 1))
     }
 
-    private func fill(_ base: DrawBase, color: UInt32, operation: RasterOperation) {
-        guard let surface = surfaces[base.surfaceID], let encoder = compute() else { return }
-        encoder.setComputePipelineState(pipelines.fill)
+    /// Runs `pipeline` on the visible parts of `base`, one rectangle at a time.
+    private func draw(
+        with pipeline: any MTLComputePipelineState, on base: DrawBase,
+        prepare: (any MTLComputeCommandEncoder) -> Void,
+        eachRectangle: (any MTLComputeCommandEncoder, SIMD2<Int32>) -> Void
+    ) {
+        guard let surface = surfaces[base.surfaceID] else { return }
+        let rectangles = base.clip.apply(to: base.box.intersection(surface.bounds))
+        guard !rectangles.isEmpty, let encoder = compute() else { return }
+        encoder.setComputePipelineState(pipeline)
         encoder.setTexture(surface.texture, index: 0)
-        for rect in base.clip.apply(to: base.box.intersection(surface.bounds)) {
-            var parameters = FillParameters(
-                origin: [Int32(rect.left), Int32(rect.top)], color: color, operation: UInt32(operation.rawValue))
-            encoder.setBytes(&parameters, length: MemoryLayout<FillParameters>.stride, index: 0)
-            dispatch(pipelines.fill, rect, on: encoder)
+        prepare(encoder)
+        for rect in rectangles {
+            eachRectangle(encoder, vector(rect.left, rect.top))
+            dispatch(pipeline, rect, on: encoder)
         }
         if base.surfaceID == primaryID { primaryChanged = true }
     }
 
+    /// A copy without brush and mask, as nearly all of them are.
     private func draw(
         _ image: PixelBuffer, from source: Rect, on base: DrawBase, mode: CopyMode,
-        operation: RasterOperation = .put, key: UInt32 = 0, alpha: UInt8 = 255, smooth: Bool = false
+        operation: RasterOperation = .source, key: UInt32 = 0, alpha: UInt8 = 255, smooth: Bool = false,
+        opaque: Bool = false
     ) {
-        guard let surface = surfaces[base.surfaceID], !source.isEmpty, !base.box.isEmpty,
-              let encoder = compute() else { return }
-        let box = base.box
-        let pipeline = pipelines.copy(mode, scaled: source.width != box.width || source.height != box.height)
-        var parameters = CopyParameters(
-            origin: .zero, boxOrigin: vector(box.left, box.top), boxSize: vector(box.width, box.height),
-            sourceOrigin: vector(source.left, source.top), sourceSize: vector(source.width, source.height),
-            imageSize: vector(image.width, image.height), operation: UInt32(operation.rawValue), key: key,
-            alpha: UInt32(alpha), smooth: smooth ? 1 : 0)
-        encoder.setComputePipelineState(pipeline)
-        encoder.setTexture(surface.texture, index: 0)
-        encoder.setBuffer(image.buffer, offset: image.offset, index: 0)
-        for rect in base.clip.apply(to: box.intersection(surface.bounds)) {
-            parameters.origin = vector(rect.left, rect.top)
+        guard !source.isEmpty, !base.box.isEmpty else { return }
+        let scaled = source.width != base.box.width || source.height != base.box.height
+        var parameters = copyParameters(image, from: source, on: base, smooth: smooth)
+        parameters.operation = UInt32(operation.rawValue)
+        parameters.key = key
+        parameters.alpha = UInt32(alpha)
+        parameters.addedBits = opaque ? 0xFF00_0000 : 0
+        draw(with: pipelines.copy(mode, scaled: scaled), on: base) { encoder in
+            staging.use(image.block)
+            encoder.setBuffer(image.block.buffer, offset: image.offset, index: 0)
+        } eachRectangle: { encoder, origin in
+            parameters.origin = origin
             encoder.setBytes(&parameters, length: MemoryLayout<CopyParameters>.stride, index: 1)
-            dispatch(pipeline, rect, on: encoder)
         }
-        if base.surfaceID == primaryID { primaryChanged = true }
+    }
+
+    private func copyParameters(_ image: PixelBuffer, from source: Rect, on base: DrawBase, smooth: Bool) -> CopyParameters {
+        CopyParameters(
+            boxOrigin: vector(base.box.left, base.box.top), sourceOrigin: vector(source.left, source.top),
+            sourceStep: vector(source.width << 16 / base.box.width, source.height << 16 / base.box.height),
+            image: ImageLayout(image.layout), smooth: smooth ? 1 : 0)
+    }
+
+    private enum Paint {
+        case color(UInt32)
+        case tile(PixelBuffer, origin: Point)
+    }
+
+    /// Which pixels to draw.
+    private enum Extent {
+        case everywhere
+        /// Each one as many times as the coverage says.
+        case count(Coverage, origin: Point, inverted: Bool)
+        /// Mixed with what is below.
+        case blend(Coverage, origin: Point)
+
+        var isEverywhere: Bool { if case .everywhere = self { true } else { false } }
+    }
+
+    private struct Drawing {
+        var image: (pixels: PixelBuffer, source: Rect)?
+        var smooth = false
+        var paint: Paint
+        var extent = Extent.everywhere
+        var operation: RasterOperation
+    }
+
+    /// Any drawing, in the general way unless it is a plain fill.
+    private func draw(_ drawing: Drawing, on base: DrawBase) {
+        guard !base.box.isEmpty else { return }
+        if drawing.image == nil, drawing.extent.isEverywhere, case .color(let color) = drawing.paint {
+            var parameters = FillParameters(
+                origin: .zero, color: color, operation: UInt32(drawing.operation.rawValue))
+            draw(with: pipelines.fill, on: base) { _ in } eachRectangle: { encoder, origin in
+                parameters.origin = origin
+                encoder.setBytes(&parameters, length: MemoryLayout<FillParameters>.stride, index: 0)
+            }
+            return
+        }
+
+        var parameters = CombineParameters()
+        var buffers = [(nothing, 0), (nothing, 0), (nothing, 0)]
+        func bind(_ block: MemoryBlock, _ offset: Int, at index: Int) {
+            staging.use(block)
+            buffers[index] = (block.buffer, offset)
+        }
+        if let (pixels, source) = drawing.image {
+            guard !source.isEmpty else { return }
+            parameters.copy = copyParameters(pixels, from: source, on: base, smooth: drawing.smooth)
+            parameters.hasSource = 1
+            bind(pixels.block, pixels.offset, at: 0)
+        }
+        parameters.copy.operation = UInt32(drawing.operation.rawValue)
+        switch drawing.paint {
+        case .color(let color): parameters.color = color
+        case .tile(let pixels, let origin):
+            parameters.tile = ImageLayout(pixels.layout)
+            parameters.tileOrigin = vector(origin.x, origin.y)
+            parameters.hasTile = 1
+            bind(pixels.block, pixels.offset, at: 1)
+        }
+        func limit(_ coverage: Coverage, _ origin: Point, _ mode: CoverageMode) {
+            parameters.coverageMode = mode.rawValue
+            parameters.coverageOrigin = vector(origin.x, origin.y)
+            parameters.coverageSize = vector(coverage.width, coverage.height)
+            bind(coverage.block, coverage.offset, at: 2)
+        }
+        switch drawing.extent {
+        case .everywhere: break
+        case .count(let coverage, let origin, let inverted):
+            limit(coverage, origin, .count)
+            parameters.coverageInverted = inverted ? 1 : 0
+        case .blend(let coverage, let origin): limit(coverage, origin, .blend)
+        }
+        draw(with: pipelines.combine, on: base) { encoder in
+            for (index, buffer) in zip([0, 2, 3], buffers) {
+                encoder.setBuffer(buffer.0, offset: buffer.1, index: index)
+            }
+        } eachRectangle: { encoder, origin in
+            parameters.copy.origin = origin
+            encoder.setBytes(&parameters, length: MemoryLayout<CombineParameters>.stride, index: 1)
+        }
+    }
+
+    private func draw(_ stroke: Stroke) throws {
+        guard let paint = try resolve(stroke.brush), let surface = surfaces[stroke.base.surfaceID] else { return }
+        let points = stroke.lines.joined()
+        guard let left = points.map(\.x).min(), let right = points.map(\.x).max(),
+              let top = points.map(\.y).min(), let bottom = points.map(\.y).max() else { return }
+        let area = Rect(left: left, top: top, right: right + 1, bottom: bottom + 1)
+            .intersection(stroke.base.box).intersection(surface.bounds)
+        guard !area.isEmpty else { return }
+        let coverage = try staging.allocateCoverage(width: area.width, height: area.height)
+        Rasterizer.draw(stroke, in: area, coverage.bytes)
+        draw(
+            Drawing(
+                paint: paint, extent: .count(coverage, origin: Point(x: area.left, y: area.top), inverted: false),
+                operation: stroke.operation),
+            on: DrawBase(surfaceID: stroke.base.surfaceID, box: area, clip: stroke.base.clip))
+    }
+
+    private func draw(_ text: Text) throws {
+        let (foreground, background) = (try resolve(text.foreground), try resolve(text.background))
+        guard let surface = surfaces[text.base.surfaceID] else { return }
+        let box = text.base.box.intersection(surface.bounds)
+        func base(_ area: Rect) -> DrawBase {
+            DrawBase(surfaceID: text.base.surfaceID, box: area, clip: text.base.clip)
+        }
+        if let background, text.background != .none {
+            draw(Drawing(paint: background, operation: .brush), on: base(text.backgroundArea.intersection(box)))
+        }
+        let boxes = text.glyphs.map { $0.box.intersection(box) }.filter { !$0.isEmpty }
+        guard let foreground, text.foreground != .none, let first = boxes.first else { return }
+        let area = boxes.dropFirst().reduce(first) {
+            Rect(
+                left: min($0.left, $1.left), top: min($0.top, $1.top), right: max($0.right, $1.right),
+                bottom: max($0.bottom, $1.bottom))
+        }
+        let coverage = try staging.allocateCoverage(width: area.width, height: area.height)
+        Rasterizer.draw(text.glyphs, in: area, coverage.bytes)
+        draw(
+            Drawing(
+                paint: foreground, extent: .blend(coverage, origin: Point(x: area.left, y: area.top)),
+                operation: .brush),
+            on: base(area))
     }
 
     private func vector(_ x: Int, _ y: Int) -> SIMD2<Int32> {
@@ -268,11 +432,12 @@ public final class DisplayRenderer: DisplaySink, @unchecked Sendable {
     /// Reads back a part of a surface, on the GPU, after the commands encoded so far.
     private func capture(_ rect: Rect, of surface: Surface) throws -> PixelBuffer? {
         guard !rect.isEmpty, let encoder = compute() else { return nil }
-        let result = try staging.allocate(width: rect.width, height: rect.height)
+        let result = try staging.allocate(PixelLayout(width: rect.width, height: rect.height))
+        staging.use(result.block)
         var parameters = SIMD4<Int32>(Int32(rect.left), Int32(rect.top), Int32(rect.width), Int32(rect.height))
         encoder.setComputePipelineState(pipelines.capture)
         encoder.setTexture(surface.texture, index: 0)
-        encoder.setBuffer(result.buffer, offset: result.offset, index: 0)
+        encoder.setBuffer(result.block.buffer, offset: result.offset, index: 0)
         encoder.setBytes(&parameters, length: MemoryLayout<SIMD4<Int32>>.stride, index: 1)
         dispatch(pipelines.capture, rect, on: encoder)
         return result
@@ -295,66 +460,88 @@ public final class DisplayRenderer: DisplaySink, @unchecked Sendable {
 
     /// The pixels of an image, or nil when it cannot be drawn.
     private func resolve(_ image: Image) throws -> PixelBuffer? {
-        func allocate() throws -> PixelBuffer {
-            image.cache
-                ? try staging.allocatePersistent(width: image.width, height: image.height)
-                : try staging.allocate(width: image.width, height: image.height)
-        }
-        let result: PixelBuffer
-        switch image.content {
-        case .fromCache:
-            guard let cached = images[image.id] else {
-                report("missing cached image")
-                return nil
-            }
-            return cached
-        case .unsupported(let format):
-            report("\(format) images")
-            return nil
-        case .surface(let id):
+        if case .surface(let id) = image.content {
             guard let surface = surfaces[id] else { return nil }
             return try capture(surface.bounds, of: surface)
-        case .bitmap(let bitmap):
-            guard bitmap.width == image.width, bitmap.height == image.height else {
-                throw MalformedData("bitmap size differs from its image")
-            }
-            result = try allocate()
-            try BitmapDecoder.decode(bitmap, palette: palette(bitmap.palette), into: result.pixels)
-        case .lz(let data, let reference):
-            result = try allocate()
-            try LZDecoder.decode(
-                data, palette: palette(reference), width: image.width, height: image.height, into: result.pixels)
-        case .jpeg(let data):
-            result = try allocate()
-            try JPEGDecoder.draw(JPEGDecoder.image(data), into: result)
-        case .jpegAlpha(let jpeg, let alpha):
-            result = try allocate()
-            try JPEGDecoder.draw(JPEGDecoder.image(jpeg), into: result)
-            try LZDecoder.decodeAlpha(alpha, width: image.width, height: image.height, into: result.pixels)
         }
-        if image.cache { images[image.id] = result }
-        return result
+        do {
+            return try images.pixels(of: image)
+        } catch ImageStore.Failure.missingCachedImage {
+            report("missing cached image")
+            return nil
+        }
     }
 
-    private func palette(_ reference: PaletteReference) -> [UInt32]? {
-        switch reference {
-        case .none: return nil
-        case .cached(let id): return palettes[id]
-        case .inline(let palette, let cache):
-            if cache { palettes[palette.id] = palette.colors }
-            return palette.colors
+    private func resolve(_ brush: Brush) throws -> Paint? {
+        switch brush {
+        case .none: .color(0)
+        case .solid(let color): .color(color)
+        case .pattern(let image, let origin): try resolve(image).map { .tile($0, origin: origin) }
+        }
+    }
+
+    private func resolve(_ mask: Mask?, _ base: DrawBase) throws -> Extent? {
+        guard let mask else { return .everywhere }
+        do {
+            let origin = Point(x: base.box.left - mask.origin.x, y: base.box.top - mask.origin.y)
+            return .count(try images.coverage(of: mask.image), origin: origin, inverted: mask.inverted)
+        } catch ImageStore.Failure.missingCachedImage {
+            report("missing cached image")
+            return nil
+        }
+    }
+
+    // MARK: Video
+
+    private func createVideo(_ stream: VideoStream) throws {
+        let supported = VideoDecoder.supports(stream.codec)
+        streams[stream.id] = Video(
+            stream: stream, clip: stream.clip, decoder: supported ? VideoDecoder(stream.codec) : nil)
+        if !supported {
+            report("\(stream.codec) video")
+            throw UnplayableVideo(streamID: stream.id)
         }
     }
 
     private func drawFrame(_ frame: Data, stream id: UInt32, destination: Rect?) throws {
-        guard let (stream, clip) = streams[id], stream.codec == 1 else { return }
-        let decoded = try JPEGDecoder.image(frame)
-        let image = try staging.allocate(width: decoded.width, height: decoded.height)
-        try JPEGDecoder.draw(decoded, into: image, flipped: !stream.topDown)
-        draw(
-            image, from: Rect(x: 0, y: 0, width: image.width, height: image.height),
-            on: DrawBase(surfaceID: stream.surfaceID, box: destination ?? stream.destination, clip: clip),
-            mode: .put, smooth: true)
+        guard let video = streams[id], let decoder = video.decoder else { return }
+        let signpost = Self.signposter.beginInterval("video frame")
+        defer { Self.signposter.endInterval("video frame", signpost) }
+        do {
+            guard let picture = try decoder.decode(frame) else { return }
+            let box = destination ?? video.stream.destination
+            try draw(
+                picture, flipped: !video.stream.topDown,
+                on: DrawBase(surfaceID: video.stream.surfaceID, box: box, clip: video.clip))
+        } catch {
+            // The picture stays as it is until the server draws it in another way.
+            streams[id]?.decoder = nil
+            Self.log.error("\(video.stream.codec.rawValue) video: \(error, privacy: .public)")
+            throw UnplayableVideo(streamID: id)
+        }
+    }
+
+    private func draw(_ picture: CVPixelBuffer, flipped: Bool, on base: DrawBase) throws {
+        guard !base.box.isEmpty else { return }
+        let planes = try [MTLPixelFormat.r8Unorm, .rg8Unorm].enumerated().map { plane, format in
+            var texture: CVMetalTexture?
+            CVMetalTextureCacheCreateTextureFromImage(
+                nil, videoTextures, picture, nil, format, CVPixelBufferGetWidthOfPlane(picture, plane),
+                CVPixelBufferGetHeightOfPlane(picture, plane), plane, &texture)
+            guard let texture, let metal = CVMetalTextureGetTexture(texture) else { throw RendererError.outOfMemory }
+            staging.keep(texture)
+            return metal
+        }
+        var parameters = VideoParameters(picture)
+        parameters.boxOrigin = vector(base.box.left, base.box.top)
+        parameters.boxSize = vector(base.box.width, base.box.height)
+        parameters.flipped = flipped ? 1 : 0
+        draw(with: pipelines.video, on: base) { encoder in
+            encoder.setTextures(planes, range: 1 ..< 3)
+        } eachRectangle: { encoder, origin in
+            parameters.origin = origin
+            encoder.setBytes(&parameters, length: MemoryLayout<VideoParameters>.stride, index: 0)
+        }
     }
 
     // MARK: Presentation
