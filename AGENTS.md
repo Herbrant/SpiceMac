@@ -17,11 +17,25 @@ Run `git config core.hooksPath .githooks` once per clone.
   agent, no "Generated with". The only author is the one in the git configuration.
 - Small, coherent commits; each one builds and passes the tests.
 - Do not push, tag or create remotes unless asked.
-- There is no CI: before each push run `swift test`, the build of the application and
-  `scripts/check-localization.py` on the Mac.
+- No CI runs the tests: before each push run `swift test`, the build of the application and
+  `scripts/check-localization.py` on the Mac. The only workflow is the one of the releases.
 
 `.githooks/commit-msg` enforces the format and the attribution rule. Do not bypass it with
 `--no-verify`.
+
+## Releases
+
+A tag `vX.Y.Z` starts `.github/workflows/release.yml`: it builds the application, publishes the disk
+image on GitHub and updates the cask in `Herbrant/homebrew-tap`, with the secret `HOMEBREW_TAP_TOKEN`.
+
+1. Write the section `## [X.Y.Z]` of `CHANGELOG.md`, for who uses the application: it becomes the notes
+   of the release, which fails without it.
+2. Commit, run the checks above, push `main`, then push the tag.
+
+- The version is the one of the tag: `MARKETING_VERSION` in the project is only for local builds.
+- `vX.Y.Z-rc.1` is a pre-release: same notes, and Homebrew is left alone.
+- The workflow started by hand only builds. `scripts/package.sh X.Y.Z` does the same on the Mac.
+- The cask is made from `packaging/spicemac.rb.in`: never edit the one in the tap.
 
 ## Commands
 

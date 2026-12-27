@@ -10,6 +10,19 @@ bundled: no GTK, GLib or GStreamer.
 
 > SpiceMac is in early development.
 
+## Install
+
+You need a Mac with Apple silicon and macOS 26 or later. With [Homebrew](https://brew.sh):
+
+```sh
+brew install --cask herbrant/tap/spicemac
+```
+
+Or download the disk image from the [releases](https://github.com/Herbrant/SpiceMac/releases) and drag
+SpiceMac to Applications. The application is not notarized by Apple, so macOS refuses to open it the
+first time: allow it in System Settings > Privacy & Security, with Open Anyway. Homebrew does this for
+you, by removing the quarantine attribute.
+
 ## What works
 
 - Connections over TCP and TLS, with a private certificate authority and subject.
@@ -20,7 +33,7 @@ bundled: no GTK, GLib or GStreamer.
 - Clipboard shared with the guest: text and images.
 - Guest resolution that follows the window, also at full Retina resolution, and a window for each
   monitor of the guest.
-- USB devices of the Mac in the virtual machine, for those who build from source: see
+- USB devices of the Mac in the virtual machine, with a helper to build from source: see
   [USB devices](#usb-devices).
 - SSH tunnels, with your keys and your `~/.ssh/config`, for the servers that listen only locally.
 - A library of servers, with the passwords in the keychain. English and Italian.
@@ -59,15 +72,16 @@ disconnect it, close the window or quit.
 
 macOS lets only root take a device from its drivers, so a small helper does it. It accepts only
 SpiceMac, for the user in front of the Mac, and does nothing but move data to and from the device.
-There is no installer yet. After building the application, start the helper from Terminal:
+There is no installer yet: the helper is built from source, with [what the build needs](#build). Start
+it from Terminal, in a copy of this repository:
 
 ```sh
-scripts/usb-helper.sh start    # asks for the administrator password
-scripts/usb-helper.sh stop     # removes it
+scripts/usb-helper.sh start /Applications/SpiceMac.app    # asks for the administrator password
+scripts/usb-helper.sh stop                                # removes it
 ```
 
-It serves the copy of the application that you have just built, so start it again after another build.
-It is gone when the Mac restarts.
+Without a path it serves the application that you have just built. It serves only that copy, so start it
+again after an update or another build. It is gone when the Mac restarts.
 
 > This has been tested with simulated devices only. Taking real ones from macOS has not been tried yet:
 > start with a device that holds nothing important.
