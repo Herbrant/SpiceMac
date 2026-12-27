@@ -94,8 +94,10 @@ public final class GLZDecoder<Storage> {
             var input = GLZInput(bytes, from: Header.size)
             let opaque: UInt32 = 0xFF00_0000
             func run(_ lengthBias: Int, _ literal: (inout GLZInput, UnsafeMutablePointer<UInt32>) throws -> Void) throws {
-                try decodeColors(
-                    &input, header, into: output, count: count, lengthBias: lengthBias, literal: literal)
+                let step = header.pixelsPerUnit
+                try decodeColors(&input, header, into: output, count: count, lengthBias: lengthBias) { input, target, units in
+                    for unit in 0 ..< units { try literal(&input, target + unit * step) }
+                }
             }
             switch header.type {
             case 1 ... 5:
@@ -128,7 +130,9 @@ public final class GLZDecoder<Storage> {
                     pixel.pointee = opaque | PixelFormat.rgb555(value)
                 }
             default:
-                try run(0) { input, pixel in pixel.pointee = opaque | (try input.nextBGR()) }
+                try decodeColors(&input, header, into: output, count: count, lengthBias: 0) { input, target, count in
+                    try input.colors(count, to: target)
+                }
                 if header.type == 9 { try decodeAlpha(&input, header, into: output, count: count) }
             }
         }
@@ -153,23 +157,23 @@ public final class GLZDecoder<Storage> {
     @inline(__always)
     private func source(
         _ match: GLZInput.Match, _ header: Header, length: Int, output: UnsafeMutablePointer<UInt32>, done: Int
-    ) throws -> UnsafePointer<UInt32> {
+    ) throws -> (pixels: UnsafePointer<UInt32>, readable: Int) {
         let offset = match.offset * header.pixelsPerUnit
         if match.imageDistance == 0 {
             guard offset <= done else { throw MalformedData("GLZ match out of range") }
-            return UnsafePointer(output + done - offset)
+            return (UnsafePointer(output + done - offset), offset + length)
         }
         guard header.id >= match.imageDistance, let other = pictures[header.id - match.imageDistance],
               offset <= other.count - length else {
             throw MalformedData("GLZ match in a missing image")
         }
-        return UnsafePointer(other.pixels.pixels.baseAddress! + offset)
+        return (UnsafePointer(other.pixels.pixels.baseAddress! + offset), other.count - offset)
     }
 
     @inline(__always)
     private func decodeColors(
         _ input: inout GLZInput, _ header: Header, into output: UnsafeMutablePointer<UInt32>, count: Int,
-        lengthBias: Int, literal: (inout GLZInput, UnsafeMutablePointer<UInt32>) throws -> Void
+        lengthBias: Int, literals: (inout GLZInput, UnsafeMutablePointer<UInt32>, Int) throws -> Void
     ) throws {
         let pixelsPerUnit = header.pixelsPerUnit
         var done = 0
@@ -178,24 +182,17 @@ public final class GLZDecoder<Storage> {
             if control < 32 {
                 let units = control + 1
                 guard units * pixelsPerUnit <= count - done else { throw MalformedData("GLZ literals past the end") }
-                for _ in 0 ..< units {
-                    try literal(&input, output + done)
-                    done += pixelsPerUnit
-                }
+                try literals(&input, output + done, units)
+                done += units * pixelsPerUnit
                 continue
             }
             let match = try input.match(control)
             let length = (match.length + lengthBias) * pixelsPerUnit
             guard length <= count - done else { throw MalformedData("GLZ match past the end") }
             let source = try source(match, header, length: length, output: output, done: done)
-            let target = output + done
-            if match.imageDistance != 0 || target - UnsafeMutablePointer(mutating: source) >= length {
-                target.update(from: source, count: length)
-            } else if target - UnsafeMutablePointer(mutating: source) == 1 {
-                target.update(repeating: source.pointee, count: length)
-            } else {
-                for index in 0 ..< length { target[index] = source[index] }
-            }
+            PixelCopy.copy(
+                source.pixels, readable: source.readable, to: output + done, writable: count - done, count: length,
+                distance: match.imageDistance == 0 ? match.offset * pixelsPerUnit : nil)
             done += length
         }
     }
@@ -220,7 +217,7 @@ public final class GLZDecoder<Storage> {
             let match = try input.match(control)
             let length = match.length + 2
             guard length <= count - done else { throw MalformedData("GLZ match past the end") }
-            let source = UnsafeRawPointer(try source(match, header, length: length, output: output, done: done))
+            let source = UnsafeRawPointer(try source(match, header, length: length, output: output, done: done).pixels)
                 .assumingMemoryBound(to: UInt8.self) + 3
             for index in 0 ..< length { alpha[(done + index) * 4] = source[index * 4] }
             done += length
@@ -254,11 +251,12 @@ struct GLZInput {
         return Int(position.pointee)
     }
 
+    /// Reads `count` opaque pixels.
     @inline(__always)
-    mutating func nextBGR() throws -> UInt32 {
-        guard end - position >= 3 else { throw MalformedData("truncated GLZ image") }
-        defer { position += 3 }
-        return UInt32(position[0]) | UInt32(position[1]) << 8 | UInt32(position[2]) << 16
+    mutating func colors(_ count: Int, to target: UnsafeMutablePointer<UInt32>) throws {
+        guard end - position >= count * 3 else { throw MalformedData("truncated GLZ image") }
+        PixelCopy.expandBGR(position, available: end - position, to: target, count: count)
+        position += count * 3
     }
 
     @inline(__always)

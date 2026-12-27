@@ -116,9 +116,12 @@ public enum LZDecoder {
             func run(
                 _ lengthBias: Int, _ literal: (inout Input, UnsafeMutablePointer<UInt32>) throws -> Void
             ) throws {
+                let step = format.pixelsPerUnit
                 try decodePlane(
-                    &input, into: output, count: count, pixelsPerUnit: format.pixelsPerUnit,
-                    lengthBias: lengthBias, literal: literal)
+                    &input, into: output, count: count, pixelsPerUnit: step, lengthBias: lengthBias
+                ) { input, target, units in
+                    for unit in 0 ..< units { try literal(&input, target + unit * step) }
+                }
             }
             switch format {
             case .mono1LE:
@@ -153,7 +156,9 @@ public enum LZDecoder {
                     pixel.pointee = opaque | PixelFormat.rgb555(value)
                 }
             case .rgb24, .rgb32, .rgba:
-                try run(1) { input, pixel in pixel.pointee = opaque | (try input.nextBGR()) }
+                try decodePlane(&input, into: output, count: count, pixelsPerUnit: 1, lengthBias: 1) { input, target, count in
+                    try input.colors(count, to: target)
+                }
                 if format == .rgba { try decodeAlphaPlane(&input, into: output, count: count) }
             case .alphaOnly:
                 output.initialize(repeating: 0, count: count)
@@ -180,11 +185,12 @@ public enum LZDecoder {
             return Int(position.pointee)
         }
 
+        /// Reads `count` opaque pixels.
         @inline(__always)
-        mutating func nextBGR() throws -> UInt32 {
-            guard end - position >= 3 else { throw MalformedData("truncated LZ image") }
-            defer { position += 3 }
-            return UInt32(position[0]) | UInt32(position[1]) << 8 | UInt32(position[2]) << 16
+        mutating func colors(_ count: Int, to target: UnsafeMutablePointer<UInt32>) throws {
+            guard end - position >= count * 3 else { throw MalformedData("truncated LZ image") }
+            PixelCopy.expandBGR(position, available: end - position, to: target, count: count)
+            position += count * 3
         }
     }
 
@@ -209,11 +215,12 @@ public enum LZDecoder {
         return (length + lengthBias, distance + 1)
     }
 
+    /// `literals` writes a number of units.
     @inline(__always)
     private static func decodePlane(
         _ input: inout Input, into output: UnsafeMutablePointer<UInt32>, count: Int,
         pixelsPerUnit: Int, lengthBias: Int,
-        literal: (inout Input, UnsafeMutablePointer<UInt32>) throws -> Void
+        literals: (inout Input, UnsafeMutablePointer<UInt32>, Int) throws -> Void
     ) throws {
         var done = 0
         while done < count {
@@ -221,10 +228,8 @@ public enum LZDecoder {
             if control < 32 {
                 let units = control + 1
                 guard units * pixelsPerUnit <= count - done else { throw MalformedData("LZ literals past the end") }
-                for _ in 0 ..< units {
-                    try literal(&input, output + done)
-                    done += pixelsPerUnit
-                }
+                try literals(&input, output + done, units)
+                done += units * pixelsPerUnit
                 continue
             }
             var (length, distance) = try match(control, &input, lengthBias: lengthBias)
@@ -232,14 +237,9 @@ public enum LZDecoder {
             distance *= pixelsPerUnit
             guard distance <= done, length <= count - done else { throw MalformedData("LZ match out of range") }
             let target = output + done
-            let source = target - distance
-            if distance == 1 {
-                target.initialize(repeating: source.pointee, count: length)
-            } else if distance >= length {
-                target.initialize(from: source, count: length)
-            } else {
-                for index in 0 ..< length { target[index] = source[index] }
-            }
+            PixelCopy.copy(
+                target - distance, readable: count - done + distance, to: target, writable: count - done, count: length,
+                distance: distance)
             done += length
         }
     }

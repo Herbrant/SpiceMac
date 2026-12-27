@@ -100,6 +100,9 @@ What each change gave, as measured by `scripts/benchmark.py`.
 | Everything but the last picture is freed when the session ends | `work`, after the end | 152 MB | 102 MB |
 | | `icons`, after the end | 136 MB | 102 MB |
 | A message is not copied at each piece that arrives | `micro`, 32 MB in messages of 4 MB | 33 ms | 0.5 ms |
+| LZ and GLZ copy runs of pixels at once | Photograph in LZ | 4.5 ms | 1.2 ms |
+| | Desktop in GLZ | 1.5 ms | 1.1 ms |
+| | `icons`, CPU | 177 ms | 21 ms |
 
 `sizes` draws 60 images from 200×150 to 1600×900.
 
