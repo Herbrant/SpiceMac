@@ -96,6 +96,9 @@ What each change gave, as measured by `scripts/benchmark.py`.
 | Only the part of a surface to copy is read back | `offscreen`, memory for images | 64 MB | 12 MB |
 | | `offscreen`, instructions | 1682 M | 62 M |
 | | `offscreen`, GPU | 111 ms | 8 ms |
+| Unused memory is given back after two seconds, but 16 MB | `sizes`, idle | 42 MB | 29 MB |
+
+`sizes` draws 60 images from 200×150 to 1600×900.
 
 ## Decisions
 
@@ -110,5 +113,7 @@ What each change gave, as measured by `scripts/benchmark.py`.
 
 ## Tried and rejected
 
+- **Keeping less than 16 MB of unused memory.** With 8 MB the first large image after a pause took
+  3.6 ms instead of 1.7, to save 9 MB.
 - **Decoding the images of a batch in parallel.** None of the 45 batches with images, in the
   recordings of the test servers, has more than one: there is nothing to do at the same time.

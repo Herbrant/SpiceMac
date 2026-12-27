@@ -27,4 +27,17 @@ struct StagingMemoryTests {
         #expect(inUse <= 2 << 20)
         #expect(icons.count == 80)
     }
+
+    /// Large images are given back after a while, and small ones find their memory ready.
+    @Test func memoryIsGivenBackWhenNothingIsDrawn() async throws {
+        for _ in 0 ..< 3 {
+            var images = [try memory.allocate(PixelLayout(width: 32, height: 32))]
+            for _ in 0 ..< 3 { images.append(try memory.allocate(PixelLayout(width: 1920, height: 1080))) }
+            #expect(images.count == 4)
+        }
+        #expect(memory.use.idle >= 24 << 20)
+        for _ in 0 ..< 60 where memory.use.idle > 16 << 20 { try await Task.sleep(for: .milliseconds(100)) }
+        #expect(memory.use.idle <= 16 << 20)
+        #expect(memory.use.allocated - memory.use.idle == 4 << 20)
+    }
 }

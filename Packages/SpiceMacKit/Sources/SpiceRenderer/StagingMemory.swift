@@ -1,3 +1,4 @@
+import Dispatch
 import Metal
 import SpiceProtocol
 import Synchronization
@@ -12,20 +13,38 @@ final class MemoryBlock: Sendable {
 
     /// Blocks ready to be used again. New memory costs more than decoding a small image.
     fileprivate final class Pool: Sendable {
-        /// Idle memory kept for later.
+        /// Idle memory kept for later while the guest is drawing…
         private static let maximumIdleSize = 64 << 20
+        /// …and after some seconds without drawing: enough for an image as large as the screen, because
+        /// taking new memory for it would delay the first picture by some milliseconds.
+        private static let restingSize = 16 << 20
+        private static let restingDelay = 2.0
 
         private struct State {
             var idle: [Int: [Memory]] = [:]
             var size = 0
             /// Idle or not.
             var allocated = 0
+            var lastUse = DispatchTime.now()
+            var isWatching = false
+
+            /// Gives back the largest blocks first.
+            mutating func trim(to limit: Int) {
+                for size in idle.keys.sorted(by: >) {
+                    while self.size > limit, idle[size]?.popLast() != nil {
+                        self.size -= size
+                        allocated -= size
+                    }
+                    if idle[size]?.isEmpty == true { idle[size] = nil }
+                }
+            }
         }
 
         private let state = Mutex(State())
 
         func take(_ size: Int) -> Memory? {
             state.withLock { state in
+                state.lastUse = .now()
                 guard let memory = state.idle[size]?.popLast() else { return nil }
                 state.size -= size
                 return memory
@@ -34,13 +53,33 @@ final class MemoryBlock: Sendable {
 
         func give(_ memory: Memory) {
             let size = memory.buffer.length
-            state.withLock { state in
+            let mustWatch = state.withLock { state in
+                state.lastUse = .now()
                 guard state.size + size <= Self.maximumIdleSize else {
                     state.allocated -= size
-                    return
+                    return false
                 }
                 state.size += size
                 state.idle[size, default: []].append(memory)
+                guard state.size > Self.restingSize, !state.isWatching else { return false }
+                state.isWatching = true
+                return true
+            }
+            if mustWatch { watch(until: .now() + Self.restingDelay) }
+        }
+
+        /// Runs only until the pool rests, so that an idle guest costs nothing.
+        private func watch(until time: DispatchTime) {
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: time) { [weak self] in
+                guard let self else { return }
+                let next: DispatchTime? = state.withLock { state in
+                    let rest = state.lastUse + Self.restingDelay
+                    if rest > .now() { return rest }
+                    state.trim(to: Self.restingSize)
+                    state.isWatching = false
+                    return nil
+                }
+                if let next { watch(until: next) }
             }
         }
 

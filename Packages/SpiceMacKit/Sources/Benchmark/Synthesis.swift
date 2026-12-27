@@ -9,6 +9,7 @@ struct Synthesis {
 
     static let scenarios: [(name: String, make: @Sendable () -> Recording)] = [
         ("copies", copies), ("scroll", scroll), ("offscreen", offscreen), ("text", text), ("icons", icons),
+        ("sizes", sizes),
     ]
 
     private var recording = Recording()
@@ -115,6 +116,21 @@ struct Synthesis {
                 session.message(.invalidateList) { $0.write(UInt16(1)); $0.write(UInt8(1)); $0.write(old) }
             }
             if id % 25 == 0 { session.endBatch() }
+        }
+        return session.recording
+    }
+
+    /// Large images of many sizes, as when windows are opened and resized.
+    @Sendable static func sizes() -> Recording {
+        var session = Synthesis()
+        session.surface(0, primary: true)
+        for _ in 0 ..< 60 {
+            let (w, h) = (session.random(200 ... 1600), session.random(150 ... 900))
+            let place = Point(x: session.random(0 ... width - w), y: session.random(0 ... height - h))
+            session.copy(to: 0, Rect(x: place.x, y: place.y, width: w, height: h)) { session, body in
+                session.bitmap(w, h, id: 0, cache: false, &body)
+            }
+            session.endBatch()
         }
         return session.recording
     }
